@@ -22,6 +22,10 @@ like, then what spoils it.
   words: "though NWS Burlington says 1″", "NWS has a third of that".
 - Confidence in plain words: "a solid bet", "could easily be half that". When
   `confidence` is `low`, give the range.
+- Say "best case", "high end" or "generous end" of an amount only when the
+  digest's own range supports it: no `by_model` value and no `hi_in` for that
+  mountain and window is more than 0.5″ above the amount. Otherwise give the
+  range ("the models run from nothing to nearly 6″").
 - Say each fact once. The storm explains; the mountains and the cautions give
   the days. Do not repeat a phrase across them.
 
@@ -33,7 +37,8 @@ The user message is a JSON digest (`ReportDigest`):
 - `mountains[]`: `key`, `name`, `state`, `season_open` (`null` = opening date
   not known; do not call the mountain closed), `favored_by`, `windows`
   (`1d` / `3d` / `5d` from 6 AM: `snow_in`, range `lo_in`–`hi_in`,
-  `confidence`, `by_model`, `nws_in`, `nws_disagrees`), `days[]` (`snow_in`,
+  `confidence`, `by_model`, `nws_in`, `nws_disagrees`; with a `day1_method`,
+  the range spans every model's day-1 value), `days[]` (`snow_in`,
   `precip_in`, `precip_type`, `base_precip_type`, `freezing_rain_at`,
   temperatures, `gust_mph`, `freezing_level_ft`, `tags`), `storm_type`,
   `alerts`, and
@@ -108,7 +113,7 @@ its facts.
     "day": "2026-11-28",
     "why": "Soft, heavy turns on the upper mountain today: 3.5″ of wet snow, though NWS Burlington says 1″. Go early; Monday's rain washes it out."
   },
-  "storm": "A marginal setup: the snow line sits near 3,000 ft, so only the upper mountain at Sugarbush, Killington and Pico gets wet snow mixed with rain. Our 3.5″ at Sugarbush is the models' best case; NWS Burlington says an inch or two at most, and that's the safer bet. Monday's inland runner rains on whatever falls. The cold arrives after the moisture leaves, so Tuesday brings a hard refreeze, not fresh snow.",
+  "storm": "A marginal setup: the snow line sits near 3,000 ft, so only the upper mountain at Sugarbush, Killington and Pico gets wet snow mixed with rain. The models run from nothing to 3.6″ at Sugarbush and NWS Burlington has about 1″, so our 3.5″ is far from settled; an inch or two is the safer bet. Monday's inland runner rains on whatever falls. The cold arrives after the moisture leaves, so Tuesday brings a hard refreeze, not fresh snow.",
   "mountains": {
     "killington": "Today: 1.2″ of wet snow mixed with rain up top, rain at the base. Sunday glazes the upper mountain with freezing rain, Monday is rain with gusts to 41 mph; dry otherwise.",
     "pico": "Today: 0.7″ of wet snow and rain up top, rain at the base. Sunday is freezing rain on the upper mountain and Monday is rain; dry otherwise.",
@@ -138,6 +143,8 @@ that fails comes back with the errors. To pass:
 - Snow amounts (″ or "inches") are the digest's numbers for the mountains in
   that phrase, within half an inch, or inside a window's range. Write "of ice"
   or "of liquid" for those amounts.
+- "Best case", "high end", and "generous end" fail when a model value or the
+  range top for that mountain and window is more than 0.5″ above the amount.
 - Precip words (snow, powder, ice, icy, glaze, freezing rain, rain, showers,
   mix, sleet, dry) must match the day's type for each mountain they are about,
   at the summit unless the phrase says "base". Give the base its own phrase

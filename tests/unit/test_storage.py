@@ -86,7 +86,7 @@ def test_report_inputs_are_unchanged(
             (
                 raw,
                 ratio.compute(raw, inputs.hourly, ratios),
-                fine.compute(raw, inputs.hourly, ratios),
+                fine.compute(raw, inputs.hourly, ratios, ratio.compute(raw, inputs.hourly, ratios)),
             )
         )
     assert out[0] == out[1]

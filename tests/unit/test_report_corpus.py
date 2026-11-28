@@ -7,8 +7,9 @@ the draft it revised. Each digest was re-derived on frank from the same ingest
 run with the J33 code (`base_precip_type`, `freezing_rain_at`; every stored
 `precip_type` and tag reproduced exactly) and carries only the digest tags.
 
-Call 9 (2026-11-28 7 AM, J37) was written by the J33 code, so its stored digest
-is used as is; the report-write example is built on it.
+Call 9 (2026-11-28 7 AM, J37) was written by the J33 code; its stored digest is used
+with the day-1 ranges corrected (J38: run 225's stored day-1 values through `fine.apply`,
+every amount unchanged). The report-write example is built on it.
 
 Every output must pass `report-check`. The drafts handed to `report-revise`
 are the morning draft re-checked on a later edition's numbers; their errors
@@ -87,4 +88,13 @@ def test_report_write_example_passes_on_its_digest() -> None:
     assert match is not None
     example = ReportDraft.model_validate_json(match.group(1))
     assert example.storm.startswith("A marginal setup: the snow line sits near 3,000 ft")
-    assert check(example, ReportDigest.model_validate(load(9)["digest"])) == []
+    digest = ReportDigest.model_validate(load(9)["digest"])
+    assert check(example, digest) == []
+    # Its Sugarbush doubt is the digest's: 3.5″ in a 0.0-3.6″ range, with NWS at 1.0″.
+    assert "The models run from nothing to 3.6″ at Sugarbush and NWS Burlington has about 1″" in (
+        example.storm
+    )
+    sugarbush = digest.mountain("sugarbush")
+    assert sugarbush is not None
+    w = sugarbush.windows["1d"]
+    assert (w.snow_in, w.lo_in, w.hi_in, w.nws_in) == (3.5, 0.0, 3.6, 1.0)

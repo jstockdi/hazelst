@@ -42,13 +42,14 @@ from datetime import date, timedelta
 from typing import Literal
 
 from hazelst.agents.schemas import ReportDraft
-from hazelst.digest import DigestDay, DigestMountain, ReportDigest
-from hazelst.models import Elevation, PrecipType
+from hazelst.digest import DigestDay, DigestMountain, DigestWindow, ReportDigest
+from hazelst.models import Elevation, PrecipType, WindowKey
 
 Rule = Literal[
     "headline",
     "mountains",
     "snow_number",
+    "best_case",
     "precip_type",
     "best_bet",
     "storm_type",
@@ -713,6 +714,102 @@ def check_snow_numbers(draft: ReportDraft, digest: ReportDigest) -> list[CheckEr
     return errors
 
 
+# A claim that an amount is the top of what the models allow. "best-case", "high-end" too.
+BEST_CASE = re.compile(r"\bbest[- ]case\b|\b(?:high|generous)[- ]end\b", re.I)
+# An amount credited to NWS ("NWS Burlington's 1″", "NWS says 1″") is not ours.
+NWS_AMOUNT = re.compile(r"\bNWS(?:\W+\w+){0,4}\W*$", re.I)
+WINDOW_DAYS: tuple[tuple[WindowKey, int], ...] = (("1d", 1), ("3d", 3), ("5d", 5))
+
+
+def _our_amounts(text: str) -> list[tuple[int, float]]:
+    """(offset, amount) for each snow amount in a phrase that is not NWS's; a span counts
+    as its larger end."""
+    found: list[tuple[int, float]] = []
+    start = 0
+    for match in SNOW_AMOUNT.finditer(text):
+        before, start = text[start : match.start()], match.end()
+        if NOT_SNOW_AFTER.match(text[match.end() :]) or NWS_AMOUNT.search(before):
+            continue
+        bounds = [_number(g) for g in match.groups() if g]
+        found.append((match.start(), max(bounds)))
+    return found
+
+
+def _claim_window(
+    mountain: DigestMountain, amount: float | None, days: list[date], digest: ReportDigest
+) -> DigestWindow | None:
+    """The window a best-case claim is about: the shortest that holds every day the phrase
+    names; with no day, the shortest whose value is the amount, else whose range holds it."""
+    windows = [(n, mountain.windows[k]) for k, n in WINDOW_DAYS if k in mountain.windows]
+    if not windows:
+        return None
+    if days:
+        last = max((d - digest.date).days for d in days)
+        return next((w for n, w in windows if last < n), windows[-1][1])
+    if amount is None:
+        return windows[0][1]
+    tol = SNOW_TOLERANCE_IN + 1e-9
+    for _, w in windows:
+        if abs(w.snow_in - amount) <= tol:
+            return w
+    return next((w for _, w in windows if w.lo_in <= amount <= w.hi_in), windows[-1][1])
+
+
+def check_best_case(draft: ReportDraft, digest: ReportDigest) -> list[CheckError]:
+    """ "Best case", "high end", or "generous end" fails when a model value or the range top
+    for that mountain and window is more than 0.5″ above the amount.
+
+    The amount is the last one before the words in their phrase, else the first after
+    them, else the last one before the phrase in its section about a mountain it names
+    (or, when it names none, whichever mountains that amount was said of); with none, the
+    window's own value. A claim about no mountain must hold at one of them.
+    """
+    errors: list[CheckError] = []
+    names = _Names(digest)
+    section = ""
+    said: tuple[float, list[DigestMountain], list[date]] | None = None
+    for clause in _sections(draft, digest):
+        if clause.section != section:
+            section, said = clause.section, None
+        amounts = _our_amounts(clause.text)
+        named_days = names.days_in(clause.text)
+        for match in BEST_CASE.finditer(clause.text):
+            if NEGATION.search(clause.text[: match.start()]):
+                continue
+            mountains, days = clause.mountains, named_days
+            amount: float | None = None
+            before = [v for at, v in amounts if at < match.start()]
+            if amounts:
+                amount = before[-1] if before else amounts[0][1]
+            elif said is not None and (
+                not mountains or not said[1] or any(m in said[1] for m in mountains)
+            ):
+                amount, mountains, days = said[0], mountains or said[1], days or said[2]
+            over: list[str] = []
+            scope = mountains or digest.mountains
+            for mountain in scope:
+                window = _claim_window(mountain, amount, days, digest)
+                if window is None:
+                    continue
+                value = window.snow_in if amount is None else amount
+                top = max([window.hi_in, *(v for v in window.by_model.values() if v is not None)])
+                if top > value + SNOW_TOLERANCE_IN + 1e-9:
+                    over.append(f"{mountain.name} (models to {top:g}″)")
+            if over and (mountains or len(over) == len(scope)):
+                said_of = "its amount" if amount is None else f"{amount:g}″"
+                errors.append(
+                    CheckError(
+                        "best_case",
+                        f"{clause.section}: {match.group(0)!r} is said of {said_of}, but a model"
+                        f" or the range is more than {SNOW_TOLERANCE_IN}″ higher at"
+                        f" {', '.join(over)}",
+                    )
+                )
+        if amounts:
+            said = (amounts[-1][1], clause.mountains, named_days)
+    return errors
+
+
 def check_best_bet(draft: ReportDraft, digest: ReportDigest) -> list[CheckError]:
     """A best bet, when there is one, names an open mountain and a forecast day."""
     bet = draft.best_bet
@@ -900,6 +997,7 @@ RULES = (
     check_headline,
     check_mountains,
     check_snow_numbers,
+    check_best_case,
     check_precip_types,
     check_best_bet,
     check_storm_types,

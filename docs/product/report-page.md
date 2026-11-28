@@ -20,11 +20,12 @@ sources, and verification stay in the JSON.
 ## Grid cells
 
 - **Forecast, ≥ 0.5″:** a filled rounded cell in palette D with the amount.
-  Under it, small: the global models' range ("2–8", no inch marks) when they
+  Under it, small: the models' range ("2–8", no inch marks) when they
   disagree, else the precip word for rain / ice / mix.
-- **Disagree:** over the models in `used_models` that have a value for the
-  day, max − min ≥ max(1.5″, half the day's amount). The range is whole
-  inches, rounded half up.
+- **Disagree:** over the day's own `range` (J38: the models behind the amount,
+  by the same method; on day 1 the 1d window's range, so it spans the finer
+  models where one supplies day 1 and always holds the amount), max − min ≥
+  max(1.5″, half the day's amount). The range is whole inches, rounded half up.
 - **Forecast, < 0.5″:** the precip word (rain / ice / mix) in its ink colour,
   else a faint "0".
 - **Past:** the resort's number (filled at ≥ 0.5″), a faint "0" for a
@@ -60,12 +61,13 @@ sources, and verification stay in the JSON.
   series and show under those names. A key with no display name fails the
   render (`UnknownModelError`), and `report-build` / `report-refresh` render
   the timeline before publishing, so the job fails instead of printing an
-  Open-Meteo id. The spread uses `used_models`.
+  Open-Meteo id.
 - Closed mountains stay listed.
 - The name column fits every mountain name on one line at 360 px, with a gap
   before the chevron.
-- Payloads stored before J35 have no `by_model`: no in-cell range, and the
-  drawer shows Hazel St and NWS only.
+- Payloads stored before J38 have no `range` per day: the in-cell range is the
+  raw spread of `used_models`. Payloads stored before J35 have no `by_model`
+  either: no in-cell range, and the drawer shows Hazel St and NWS only.
 
 ## Every page has the written report
 

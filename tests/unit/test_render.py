@@ -168,7 +168,7 @@ def test_timeline_day1_method_in_title() -> None:
 
 def with_models(m: MountainReport, by_day: Sequence[dict[str, float]]) -> MountainReport:
     days = [
-        d.model_copy(update={"by_model": by_day[i] if i < len(by_day) else {}})
+        d.model_copy(update={"by_model": by_day[i] if i < len(by_day) else {}, "range": None})
         for i, d in enumerate(m.forecast.days)
     ]
     return m.model_copy(update={"forecast": m.forecast.model_copy(update={"days": days})})
@@ -246,7 +246,29 @@ def test_spread_rule(
         recorded()
         .mountains[0]
         .forecast.days[0]
-        .model_copy(update={"snow_in": snow, "by_model": values})
+        .model_copy(update={"snow_in": snow, "by_model": values, "range": None})
+    )
+    assert page.model_spread(day, GLOBAL) == expected
+
+
+@pytest.mark.parametrize(
+    ("snow", "range_", "expected"),
+    [
+        (4.0, (0.0, 5.8), (0.0, 5.8)),  # Sugarbush, 2026-11-28: the raw models said 0.3-0.9
+        (4.0, (3.0, 4.9), None),  # 1.9″ < half of 4″
+        (0.6, (0.0, 1.4), None),  # under 1.5″
+        (4.0, (4.0, 4.0), None),
+    ],
+)
+def test_spread_is_the_days_own_range(
+    snow: float, range_: tuple[float, float], expected: tuple[float, float] | None
+) -> None:
+    raw = {"gfs_global": 0.8, "ecmwf_ifs025": 0.9, "gem_global": 0.3}
+    day = (
+        recorded()
+        .mountains[0]
+        .forecast.days[0]
+        .model_copy(update={"snow_in": snow, "by_model": raw, "range": range_})
     )
     assert page.model_spread(day, GLOBAL) == expected
 
@@ -458,7 +480,7 @@ def test_footer_is_one_line() -> None:
 
 
 def test_old_payload_without_model_values_renders() -> None:
-    """Payloads stored before J35 have no `by_model` per day: no ranges, a two-row drawer."""
+    """Payloads stored before J35 have no `by_model` or `range`: no ranges, a two-row drawer."""
     p = recorded()
     p = p.model_copy(update={"mountains": [with_models(m, []) for m in p.mountains]})
     t = page.snow_timeline(p)
