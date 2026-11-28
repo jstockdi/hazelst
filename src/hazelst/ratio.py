@@ -46,7 +46,14 @@ from typing import Any
 
 from hazelst import corrected, learn, tags, verify
 from hazelst.config import TIMEZONE, Mountain
-from hazelst.derive import DIRECTION_MODEL, WINDOWS, _Series, confidence, nws_disagrees
+from hazelst.derive import (
+    DIRECTION_MODEL,
+    WINDOWS,
+    _Series,
+    confidence,
+    day_range,
+    nws_disagrees,
+)
 from hazelst.models import Forecast, ForecastDay, ForecastWindow, MountainForecast, WindowKey
 from hazelst.sources import open_meteo
 from hazelst.sources.open_meteo import HourlyRow
@@ -550,6 +557,7 @@ class RatioForecast:
 
     windows: dict[WindowKey, RatioWindow]
     days: list[float]
+    ranges: list[tuple[float, float]]  # each day's min-max of the used models
 
 
 def compute_mountain(
@@ -604,7 +612,8 @@ def compute_mountain(
         round(sum(x for x in mean[24 * d : 24 * (d + 1)] if x is not None), 1)
         for d in range(len(mf.days))
     ]
-    return RatioForecast(windows=windows, days=days)
+    ranges = [day_range(scaled, used, d, snow) for d, snow in enumerate(days)]
+    return RatioForecast(windows=windows, days=days, ranges=ranges)
 
 
 def compute(
@@ -709,7 +718,9 @@ def apply(
                 }
             )
         days: list[ForecastDay] = [
-            d.model_copy(update={"snow_in": rf.days[i]}) if i < len(rf.days) else d
+            d.model_copy(update={"snow_in": rf.days[i], "range": rf.ranges[i]})
+            if i < len(rf.days)
+            else d
             for i, d in enumerate(mf.days)
         ]
         mountains.append(mf.model_copy(update={"windows": windows, "days": days, "method": METHOD}))

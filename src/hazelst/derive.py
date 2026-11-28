@@ -76,6 +76,17 @@ def confidence(lo: float, hi: float) -> Confidence:
     return "high" if width <= 3 else "medium" if width <= 6 else "low"
 
 
+def day_range(
+    series: Mapping[str, Sequence[float | None]], models: Iterable[str], day: int, snow_in: float
+) -> tuple[float, float]:
+    """The min-max of `models`' totals for one day of hourly snow, `snow_in` included
+    (a model that ends mid-day can leave the hourly mean outside the others' totals)."""
+    hours = slice(24 * day, 24 * (day + 1))
+    parts = [series[m][hours] for m in models if m in series]
+    totals = [_total(v) for v in parts if any(x is not None for x in v)]
+    return round(min([*totals, snow_in]), 1), round(max([*totals, snow_in]), 1)
+
+
 def nws_disagrees(mean_in: float, nws_in: float | None) -> bool:
     """NWS and the model mean differ by > 50% while either is >= 1 inch."""
     if nws_in is None:
@@ -306,6 +317,7 @@ def derive_mountain(
                 base_precip_type=kinds.base_precip_type,
                 freezing_rain_at=list(kinds.freezing_rain_at),
                 by_model=by_model,
+                range=day_range(snow, models, d, snow_in),
             )
         )
     return MountainForecast(

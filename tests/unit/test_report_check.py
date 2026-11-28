@@ -631,3 +631,121 @@ def test_false_claims_do_not_escape(text: str) -> None:
 def test_whole_day_and_partial_day_dry_spells() -> None:
     assert check(with_storm("Cranmore stays dry Saturday through Sunday."), digest()) == []
     assert check(draft(stratton="Dry through Thursday midday."), digest()) == []
+
+
+# --- best case, high end, generous end (J38) -------------------------------------------------
+
+
+CORPUS = FIXTURES.parent / "corpus"
+
+
+def sugarbush_digest(**windows: dict[str, Any]) -> ReportDigest:
+    """The 2026-11-28 7 AM digest with Sugarbush's 2:40 PM windows (run 239): 4.0″, every
+    day-1 value from AIFS 0.0 to HRRR 5.8."""
+    data = json.loads((CORPUS / "call-9.json").read_text())["digest"]
+    base = {
+        "1d": {
+            "snow_in": 4.0, "lo_in": 0.0, "hi_in": 5.8, "confidence": "medium", "nws_in": 1.4,
+            "nws_disagrees": True,
+            "by_model": {
+                "gfs_global": 1.0, "ecmwf_ifs025": 2.0, "gem_global": 0.6, "ecmwf_ifs": 4.0,
+                "ncep_hrrr_conus": 5.8, "gem_hrdps_continental": 5.5, "ncep_nbm_conus": 2.4,
+                "ecmwf_aifs025_single": 0.0,
+            },
+        },
+        "3d": {"snow_in": 4.1, "lo_in": 0.1, "hi_in": 5.9, "confidence": "medium"},
+        "5d": {"snow_in": 4.1, "lo_in": 0.1, "hi_in": 5.9, "confidence": "medium"},
+    }  # fmt: skip
+    for m in data["mountains"]:
+        if m["key"] == "sugarbush":
+            m["windows"] = {k: {**v, **windows.get(k, {})} for k, v in base.items()}
+    return ReportDigest.model_validate(data)
+
+
+def best_case(digest: ReportDigest, **fields: Any) -> list[str]:
+    data = json.loads((CORPUS / "call-9.json").read_text())["output"]
+    draft = ReportDraft.model_validate({**data, **fields})
+    return [str(e) for e in report_check.check_best_case(draft, digest)]
+
+
+def test_best_case_below_the_model_range_fails() -> None:
+    storm = "Our 4″ at Sugarbush is the models' best case; NWS Burlington has about 1″."
+    assert best_case(sugarbush_digest(), storm=storm) == [
+        "best_case: storm: 'best case' is said of 4″, but a model or the range is more than"
+        " 0.5″ higher at Sugarbush (models to 5.8″)"
+    ]
+
+
+@pytest.mark.parametrize(
+    "storm",
+    [
+        "Our 4″ at Sugarbush is the high end.",
+        "Our 4″ at Sugarbush sits at the generous end of the models.",
+        "Our 4″ at Sugarbush, against NWS Burlington's 1″, is a best-case number.",
+        "Best case, Sugarbush gets 4″ today.",
+        "Sugarbush gets 4″ today; that is the models' best case.",
+        "Sugarbush gets 4″ today. That is the models' best case.",
+        "Today's number at Sugarbush is the models' best case.",
+        "Sugarbush gets 3–4″ today, the high end of the models.",
+        "Our 4″ through Sunday at Sugarbush is the high end.",  # the 3d window
+        "Only the best case gives Killington and Sugarbush 4″.",
+    ],
+)
+def test_best_case_wording_fails_when_a_model_is_higher(storm: str) -> None:
+    (error,) = best_case(sugarbush_digest(), storm=storm)
+    assert "Sugarbush (models to 5." in error
+
+
+@pytest.mark.parametrize(
+    "storm",
+    [
+        "The models run from nothing to nearly 6″ at Sugarbush, so our 4″ is far from settled.",
+        "The models' best case at Sugarbush is nearly 6″.",
+        "The high end at Sugarbush is 5.5″.",  # within half an inch of HRRR
+        "Our 4″ at Sugarbush is not the best case.",
+        "NWS Burlington has 1″ at Sugarbush and the models' high end is 6″.",
+    ],
+)
+def test_best_case_wording_the_range_supports_passes(storm: str) -> None:
+    assert best_case(sugarbush_digest(), storm=storm) == []
+
+
+def test_best_case_reads_model_values_and_the_window_the_phrase_names() -> None:
+    storm = "Our 4″ at Sugarbush is the models' best case."
+    models = {"gfs_global": 1.0, "ecmwf_ifs": 4.0}
+    top = {"hi_in": 4.5, "by_model": models}
+    assert best_case(sugarbush_digest(**{"1d": top}), storm=storm) == []
+    over = {"hi_in": 4.6, "by_model": models}
+    assert best_case(sugarbush_digest(**{"1d": over}), storm=storm) != []
+    model_over = {"hi_in": 4.0, "by_model": {**models, "ncep_hrrr_conus": 4.6}}
+    assert best_case(sugarbush_digest(**{"1d": model_over}), storm=storm) != []
+    # "through Monday" is the 3d window, whose top is 5.9″.
+    through = "Our 4″ through Monday at Sugarbush is the models' best case."
+    assert best_case(sugarbush_digest(**{"1d": top}), storm=through) != []
+
+
+def test_best_case_is_checked_in_every_section_about_its_own_mountain() -> None:
+    d = sugarbush_digest()
+    text = "Today: 4″ of heavy, wet snow, the high end of the models."
+    base = json.loads((CORPUS / "call-9.json").read_text())["output"]
+    (error,) = best_case(d, mountains={**base["mountains"], "sugarbush": text})
+    assert error.startswith("best_case: mountains.sugarbush")
+    bet = {"mountain": "sugarbush", "day": "2026-11-28", "why": "4″ is the best case."}
+    (error,) = best_case(d, best_bet=bet)
+    assert error.startswith("best_case: best_bet")
+    # Killington's 1d range tops out at 2.2″, so 2″ is its high end.
+    killington = {**base["mountains"], "killington": "Today: 2″ at best case."}
+    assert best_case(d, mountains=killington) == []
+
+
+def test_best_case_with_no_mountain_must_hold_somewhere() -> None:
+    d = sugarbush_digest()
+    assert best_case(d, storm="6″ is the models' best case.") == []
+    assert best_case(d, storm="Nobody sees more than the best case.") == []
+
+
+def test_best_case_rule_runs_in_check() -> None:
+    storm = "Our 4″ at Sugarbush is the models' best case."
+    data = json.loads((CORPUS / "call-9.json").read_text())["output"]
+    draft = ReportDraft.model_validate({**data, "storm": storm})
+    assert "best_case" in rules(check(draft, sugarbush_digest()))

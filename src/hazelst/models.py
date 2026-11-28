@@ -68,6 +68,9 @@ class ForecastDay(_Model):
     # and finer models, before any ratio), where the run covers >= 23 hours of
     # the day; the page's model drawer (J35). Empty on payloads stored before J35.
     by_model: dict[str, float] = {}
+    # The min-max of the models behind `snow_in` (same method, same models), for the
+    # page's in-cell range; day 1's is the 1d window's. None on payloads stored before J38.
+    range: tuple[float, float] | None = None
 
 
 ForecastMethod = Literal["raw_mean", "resort_ratio"]

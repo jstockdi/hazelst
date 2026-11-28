@@ -151,7 +151,7 @@ SNOW_BINS: tuple[tuple[float, str, str], ...] = (
 )
 # Precip-type words on unfilled forecast cells; on a filled cell the word takes its text color.
 WET_COLORS: dict[PrecipType, str] = {"rain": "#0f6b57", "ice": "#6d28d9", "mix": "#6d28d9"}
-# The global models disagree on a day when max - min >= max(1.5″, half the day's amount).
+# The models disagree on a day when max - min >= max(1.5″, half the day's amount).
 SPREAD_MIN_IN = 1.5
 SPREAD_SHARE = 0.5
 
@@ -198,13 +198,17 @@ def snow_bin(value: float) -> tuple[str, str]:
 
 
 def model_spread(day: ForecastDay, models: Iterable[str]) -> tuple[float, float] | None:
-    """(min, max) of `models`' snow for the day when they disagree, else None.
+    """(min, max) of the models behind the day's amount when they disagree, else None.
 
-    Disagree: at least two values and max - min >= max(1.5″, half the day's amount)."""
-    values = [day.by_model[m] for m in models if m in day.by_model]
-    if len(values) < 2:
-        return None
-    lo, hi = min(values), max(values)
+    Disagree: max - min >= max(1.5″, half the day's amount). A day stored before J38
+    has no range of its own; `models`' raw snow stands in."""
+    if day.range is not None:
+        lo, hi = day.range
+    else:
+        values = [day.by_model[m] for m in models if m in day.by_model]
+        if len(values) < 2:
+            return None
+        lo, hi = min(values), max(values)
     return (lo, hi) if hi - lo >= max(SPREAD_MIN_IN, SPREAD_SHARE * day.snow_in) else None
 
 

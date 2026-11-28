@@ -254,6 +254,16 @@ How `report_check.py` reads the prose (so a draft can be written to pass):
   window's range. A phrase opened by "with" that names its own mountains may
   also match the list just before it ("2.7″ at Killington with a 0.7–6.3″
   range and 0.1–4.5″ at Pico").
+- Best case (`best_case`, J38): "best case", "high end", and "generous end"
+  (hyphenated too; a negated one is skipped) fail when a `by_model` value or
+  `hi_in` for the phrase's mountain and window is more than 0.5″ above the
+  amount. The amount is the last one before the words in their phrase (a span
+  counts as its larger end; an NWS amount is not ours), else the first after
+  them, else the last one before it in the section about that mountain, else the window's
+  `snow_in`. The window is the shortest that holds every day the phrase names,
+  else the shortest whose value is within 0.5″ of the amount, else the
+  shortest whose range holds it. Every mountain the phrase is about must
+  support the claim; a claim about no mountain must hold at one of them.
 - Storm words: clipper; coastal low / storm, nor'easter; inland runner,
   cutter; and "upslope" (needs a `nw_upslope` tag or a discussion).
 - A `null` `season_open` counts as open (date not known).

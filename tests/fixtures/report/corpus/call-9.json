@@ -471,11 +471,18 @@
     "windows": {
      "1d": {
       "snow_in": 3.5,
-      "lo_in": 3.5,
-      "hi_in": 3.5,
-      "confidence": "high",
+      "lo_in": 0.0,
+      "hi_in": 3.6,
+      "confidence": "medium",
       "by_model": {
-       "ecmwf_ifs": 3.5
+       "gfs_global": 0.3,
+       "ecmwf_ifs025": 2.6,
+       "gem_global": 0.2,
+       "ecmwf_ifs": 3.5,
+       "ncep_hrrr_conus": 3.3,
+       "gem_hrdps_continental": 3.6,
+       "ncep_nbm_conus": 1.1,
+       "ecmwf_aifs025_single": 0.0
       },
       "base_snow_in": 0.5,
       "nws_in": 1.0,
@@ -484,9 +491,9 @@
      },
      "3d": {
       "snow_in": 3.6,
-      "lo_in": 2.7,
-      "hi_in": 5.3,
-      "confidence": "high",
+      "lo_in": 0.1,
+      "hi_in": 3.7,
+      "confidence": "medium",
       "by_model": {
        "gfs_global": 0.3,
        "ecmwf_ifs025": 2.8,
@@ -499,9 +506,9 @@
      },
      "5d": {
       "snow_in": 3.6,
-      "lo_in": 2.7,
-      "hi_in": 5.3,
-      "confidence": "high",
+      "lo_in": 0.1,
+      "hi_in": 3.7,
+      "confidence": "medium",
       "by_model": {
        "gfs_global": 0.3,
        "ecmwf_ifs025": 2.8,
@@ -903,11 +910,18 @@
     "windows": {
      "1d": {
       "snow_in": 0.1,
-      "lo_in": 0.1,
-      "hi_in": 0.1,
+      "lo_in": 0.0,
+      "hi_in": 1.4,
       "confidence": "high",
       "by_model": {
-       "ncep_nbm_conus": 0.1
+       "gfs_global": 0.4,
+       "ecmwf_ifs025": 0.4,
+       "gem_global": 1.4,
+       "ecmwf_ifs": 1.1,
+       "ncep_hrrr_conus": 0.0,
+       "gem_hrdps_continental": 0.6,
+       "ncep_nbm_conus": 0.1,
+       "ecmwf_aifs025_single": 0.0
       },
       "base_snow_in": 0.0,
       "nws_in": 0.0,
@@ -916,8 +930,8 @@
      },
      "3d": {
       "snow_in": 0.5,
-      "lo_in": 0.0,
-      "hi_in": 1.4,
+      "lo_in": 0.4,
+      "hi_in": 2.0,
       "confidence": "high",
       "by_model": {
        "gfs_global": 0.7,
@@ -931,8 +945,8 @@
      },
      "5d": {
       "snow_in": 0.5,
-      "lo_in": 0.0,
-      "hi_in": 1.4,
+      "lo_in": 0.4,
+      "hi_in": 2.0,
       "confidence": "high",
       "by_model": {
        "gfs_global": 0.7,
@@ -1093,7 +1107,14 @@
       "hi_in": 0.0,
       "confidence": "high",
       "by_model": {
-       "ncep_nbm_conus": 0.0
+       "gfs_global": 0.0,
+       "ecmwf_ifs025": 0.0,
+       "gem_global": 0.0,
+       "ecmwf_ifs": 0.0,
+       "ncep_hrrr_conus": 0.0,
+       "gem_hrdps_continental": 0.0,
+       "ncep_nbm_conus": 0.0,
+       "ecmwf_aifs025_single": 0.0
       },
       "base_snow_in": 0.0,
       "nws_in": 0.0,
@@ -1476,11 +1497,18 @@
     "windows": {
      "1d": {
       "snow_in": 0.2,
-      "lo_in": 0.2,
-      "hi_in": 0.2,
+      "lo_in": 0.0,
+      "hi_in": 0.4,
       "confidence": "high",
       "by_model": {
-       "ecmwf_ifs": 0.2
+       "gfs_global": 0.0,
+       "ecmwf_ifs025": 0.1,
+       "gem_global": 0.1,
+       "ecmwf_ifs": 0.2,
+       "ncep_hrrr_conus": 0.3,
+       "gem_hrdps_continental": 0.4,
+       "ncep_nbm_conus": 0.0,
+       "ecmwf_aifs025_single": 0.3
       },
       "base_snow_in": 0.0,
       "nws_in": 0.0,
@@ -1489,8 +1517,8 @@
      },
      "3d": {
       "snow_in": 0.3,
-      "lo_in": 0.2,
-      "hi_in": 0.6,
+      "lo_in": 0.1,
+      "hi_in": 0.5,
       "confidence": "high",
       "by_model": {
        "gfs_global": 0.1,
@@ -1504,8 +1532,8 @@
      },
      "5d": {
       "snow_in": 0.3,
-      "lo_in": 0.2,
-      "hi_in": 0.6,
+      "lo_in": 0.1,
+      "hi_in": 0.5,
       "confidence": "high",
       "by_model": {
        "gfs_global": 0.1,

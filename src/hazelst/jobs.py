@@ -722,7 +722,7 @@ def build_report(ctx: JobContext, kind: str) -> None:
     passed = [m for m in choice.shows(corrected.METHOD) if m in corrections]
     ratio_passed = [m for m in choice.uses(ratio.METHOD) if m in ratio_forecasts]
     forecast = ratio.apply(corrected.apply(raw, corrections, passed), ratio_forecasts, ratio_passed)
-    fine_days = fine.compute(raw, inputs.hourly, ratios)
+    fine_days = fine.compute(raw, inputs.hourly, ratios, ratio_forecasts)
     day1_chosen = {m: d for m, d in choice.day1.items() if m in fine_days}
     forecast = fine.apply(forecast, fine_days, day1_chosen)
     notes: list[str] = []

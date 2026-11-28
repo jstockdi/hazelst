@@ -170,9 +170,20 @@ native snowfall), and AIFS (`ecmwf_aifs025_single`).
   mountain, day 1 and the 1d window take its value, and the 3d and 5d windows
   shift by the same difference, so the chart and the table still agree. Days
   2–5 stay on the mountain's global method (HRRR and HRDPS end 18–48 h after
-  their run). The 1d range is the finer models' spread for `fine_ratio`, the
-  value itself for a single model. The table names the day-1 method beneath
-  the mountain ("day 1: HRRR ratio").
+  their run). The day-1 cell's `title` names the day-1 method ("day 1: HRRR
+  ratio").
+- **Range** (J38, decisions row 36): one model has no spread of its own, so the
+  1d range is the min–max of every day-1 value at the mountain, never of the
+  chosen model alone: each used global model's `resort_ratio` value (its raw
+  value before any ratio is fitted), each finer model's `<short>_ratio` value
+  where it has ≥ 15 fit days, and the value shown. Confidence is that range's,
+  with the thresholds above. `windows.1d.by_model` holds the same values. The
+  3d and 5d ranges are the min–max of those models' window totals: a global
+  model's day-1 value plus its own later days, a finer model's (day 1 only)
+  plus the mean's later days. Each candidate's stored 1d `forecast_window` row
+  carries the same spread. On 2026-11-28 2:40 PM Sugarbush's `ifs9_ratio` 4.0″
+  was published as 4.0–4.0, high; its day-1 values run from AIFS 0.0 to HRRR
+  5.8, so it is 0.0–5.8, medium, and 3d and 5d are 0.1–5.9, medium.
 - **Backtest**: `ratio backtest` prints every candidate beside the global
   methods on the same days, the fit days per finer model and mountain, and
   the thin candidates. A test day without a candidate's value scores the raw
@@ -299,7 +310,7 @@ so the ranking and the narrative agree.
       "5d": { "snow_in": 13, "range": [8, 19], "confidence": "low", "nws_in": null }
     },
     "days": [
-      { "date": "2026-11-26", "snow_in": 4, "hi_f": 26, "lo_f": 14,
+      { "date": "2026-11-26", "snow_in": 4, "range": [3, 6], "hi_f": 26, "lo_f": 14,
         "gust_mph": 32, "freezing_level_ft": 1800, "precip_in": 0.4,
         "precip_type": "snow", "tags": ["nw_upslope"],
         "by_model": { "gfs_seamless": 3.2, "ecmwf_ifs025": 4.1, "gem_seamless": 5.8,
@@ -322,8 +333,13 @@ so the ranking and the narrative agree.
 `days[].by_model` (J35) is each model's summit snowfall for the day as
 Open-Meteo reports it, before any ratio: the global models and the finer
 models, each only where its run covers at least 23 hours of the day. It feeds
-the page's model drawer and the in-cell model range; the mean, the windows,
+the page's model drawer; the mean, the windows,
 and the digest do not read it. Payloads stored before J35 have `{}`.
+
+`days[].range` (J38) is the min–max of the models behind that day's `snow_in`
+(the raw models, or each times its ratio where `resort_ratio` is the method;
+day 1's is the 1d window's), so it always holds `snow_in`. The page's in-cell
+range reads it. Payloads stored before J38 have `null`.
 
 Run-level fields: `issued`, `discussions` (`{ "BTV": "...", "ALY": "...",
 "GYX": "...", "WPC": "..." }`, Key Messages + Discussion only).
