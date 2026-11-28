@@ -98,7 +98,7 @@ today; if one is added, this is the allowlist.
   one by hand with `docker exec hazelst hazelst run backup` (it prunes the same
   way). The copies share the 10 GB LV with the live database; an off-host copy
   belongs to the frank backup set (frank doc 03 §7), not yet built. Growth is
-  about 10 MB/day (data-model.md, Size); a full copy was 523 MB on 2026-11-27.
+  about 14 MB/day (data-model.md, Size); a full copy was 523 MB on 2026-11-27.
   List the copies inside the container (`docker exec hazelst ls -l
   /data/backups`); the host path needs `sudo`.
 - **Alerts:** `/metrics` exports `hazelst_report_published_timestamp_seconds`,

@@ -332,10 +332,11 @@ About 1.6 GB per 170-day season. No pruning; the history is the point.
 109 B/row (`WITHOUT ROWID`, no second key copy), 1.5 MB, plus 0.08 MB of raw
 bodies: 4.8 MB/day at three ingests, about 0.8 GB per season, so about 2.4 GB
 per season in all. Rows follow decisions row 31 (from 6 AM local on the ingest
-date). The database was 1.03 GB on 2026-11-28, and the four weekly copies
-share its 9.8 GB volume: five copies' worth fill it when the database passes
-about 2 GB, in February 2027 at this rate (March 2027 without J40), so the
-volume has to grow or fewer copies be kept before then.
+date). The database was 1.03 GB on 2026-11-28, and the weekly copies share its 9.8 GB
+volume. The backup job prunes only after a new copy is complete, so at its peak
+the volume holds the database and five copies, which reach 9.8 GB at about
+1.8 GB each: around 20 January 2027 at this rate (about 10 February without
+J40). The volume has to grow, or fewer copies be kept, before then.
 
 ## Backup
 
