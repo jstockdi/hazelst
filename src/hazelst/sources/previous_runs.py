@@ -22,6 +22,9 @@ The API has no `_previous_dayN` form of the 850 hPa variables (it rejects
 newest run before each hour (lead under 24 h). The global lead-day-1 request
 adds those, so `nw_upslope` can be tagged on backfilled days for the
 `resort_ratio` fit (data-sources.md, "Open-Meteo historical models").
+
+GFS and HRRR snowfall from runs before 2026-03-28 18Z is served in an older
+unit and converted here (`snow_unit.py`).
 """
 
 from __future__ import annotations
@@ -35,7 +38,7 @@ from typing import Any
 import httpx
 
 from hazelst.config import Mountain
-from hazelst.sources import historical_forecast
+from hazelst.sources import historical_forecast, snow_unit
 from hazelst.sources.base import Fetched, get
 from hazelst.sources.open_meteo import FT_PER_M, HourlyRow, NormalizeError, _converter, isoformat
 
@@ -180,8 +183,10 @@ def normalize(fetched: Fetched) -> list[HourlyRow]:
                     columns[column] = [None] * len(times)
                     continue
                 columns[column] = [None if v is None else round(convert(v), 3) for v in values]
+            first_hour = snow_unit.previous_runs_first_hour(model, lead_day)
             for i, valid in enumerate(times):
                 at = {c: columns[c][i] for c in columns}
+                at["snowfall_in"] = snow_unit.to_current_unit(at["snowfall_in"], valid, first_hour)
                 if at["snowfall_in"] is None:
                     continue
                 values_at = {c: at.get(c) for c in COLUMNS}
