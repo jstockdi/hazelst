@@ -354,7 +354,7 @@ def _converter(unit: str, column: str) -> Any:
         raise NormalizeError(f"unexpected unit {unit!r} for {column}") from None
 
 
-def _valid_at(time: str) -> datetime:
+def valid_at(time: str) -> datetime:
     return datetime.fromisoformat(time).replace(tzinfo=UTC)
 
 
@@ -391,7 +391,7 @@ def normalize(
             raise NormalizeError("expected GMT times")
         hourly: dict[str, list[Any]] = loc["hourly"]
         units: dict[str, str] = loc.get("hourly_units", {})
-        times = [_valid_at(t) for t in hourly["time"]]
+        times = [valid_at(t) for t in hourly["time"]]
         for model in models:
             columns: dict[str, list[float | None]] = {}
             for var, column in VARIABLES.items():

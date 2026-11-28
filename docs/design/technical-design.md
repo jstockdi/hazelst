@@ -83,7 +83,7 @@ hazelst/
     migrations/0001_init.sql ...
     models.py            # Pydantic: ReportPayload, ForecastWindow, ForecastDay, ...
     sources/             # one module per source: fetch() -> raw, normalize() -> rows
-      open_meteo.py  previous_runs.py  nws.py  discussions.py  pns.py  iem.py  nohrsc.py
+      open_meteo.py  open_meteo_precip.py  previous_runs.py  nws.py  discussions.py  pns.py  iem.py  nohrsc.py
       ghcn.py (GHCN-Daily stations from config/stations.json)
       snow_report.py (PNS / LSR / GHCN rows, nearest mountain)  geotiff.py (NOHRSC pixel reader)
       resorts/  adapter.py (json / embedded_json / html parsers)  presets.json  source.py (fetch, budget, normalize)

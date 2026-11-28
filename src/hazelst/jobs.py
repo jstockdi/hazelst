@@ -13,7 +13,7 @@ import sys
 import time
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from datetime import time as dtime
 from typing import Any, cast
@@ -52,6 +52,7 @@ from hazelst.sources import (
     nohrsc,
     nws,
     open_meteo,
+    open_meteo_precip,
     pns,
     snocountry,
     snow_report,
@@ -286,6 +287,46 @@ def ingest_forecast(ctx: JobContext) -> None:
         ready = wait_for_ecmwf_06z(ctx, until)
         ctx.summary["ecmwf_06z"] = "available" if ready else "not available by the gate"
     run_sources(ctx, FORECAST_SOURCES)
+    collect_precip_fields(ctx)
+
+
+def collect_precip_fields(ctx: JobContext) -> None:
+    """The precipitation-type fields (J40), after every forecast source is stored.
+
+    Collection only: a failure is logged and recorded in `fetch` and never fails the
+    ingest or counts toward its sources. Each response is stored on its own.
+    """
+    started = time.monotonic()
+    rows: dict[str, int] = {}
+    errors: list[str] = []
+    try:
+        known = ctx.summary.get("open_meteo", {}).get("runs", {})
+        issued = {m: datetime.fromisoformat(r["issued_at"]) for m, r in known.items()}
+        since = keep_from(ctx.for_date, ctx.cfg.timezone)
+        for f in open_meteo_precip.fetch(ctx.client, ctx.cfg.mountains):
+            kept: list[open_meteo_precip.PrecipRow] = []
+            error = f.meta.get("error")
+            if error is None and f.http_status != 200:
+                error = f"HTTP {f.http_status}"
+            if error is None:
+                try:
+                    kept = open_meteo_precip.normalize(f, issued, since=since)
+                except Exception as exc:  # a changed response must not lose the others
+                    error = f"{type(exc).__name__}: {exc}"
+            if error is not None:
+                errors.append(f"{f.meta['group']} {f.meta['elevation']}: {error}")
+                f = replace(f, meta={**f.meta, "error": error})
+            with db.transaction(ctx.conn):
+                fetch_id = base.store_fetch(ctx.conn, ctx.run_id, f)
+                for model, n in open_meteo_precip.store(ctx.conn, fetch_id, kept).items():
+                    rows[model] = rows.get(model, 0) + n
+    except Exception as exc:
+        errors.append(f"{type(exc).__name__}: {exc}")
+    status = "ok" if not errors else "degraded" if rows else "failed"
+    ms = round((time.monotonic() - started) * 1000)
+    result = {"forecast_precip": rows, **({"errors": errors} if errors else {})}
+    ctx.summary["open_meteo_precip"] = {"status": status, "ms": ms, **result}
+    log_event(run_id=ctx.run_id, step="open_meteo_precip", status=status, ms=ms, **result)
 
 
 # --- ingest-obs -------------------------------------------------------------------------
@@ -1070,6 +1111,7 @@ def run_job(
 Recorder = Callable[[httpx.Client, Sequence[config.Mountain]], list[base.Fetched]]
 RECORDERS: dict[str, tuple[Recorder, Callable[[base.Fetched], str]]] = {
     "open-meteo": (open_meteo.fetch, open_meteo.label),
+    "open-meteo-precip": (open_meteo_precip.fetch, open_meteo_precip.label),
     "nws": (nws.fetch, nws.label),
     "discussions": (lambda client, _mountains: discussions.fetch(client), discussions.label),
     "resorts": (resorts.record, resorts.label),

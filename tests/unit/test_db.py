@@ -56,7 +56,7 @@ def test_migrate_from_empty_matches_data_model(db_path: Path) -> None:
     assert db.migrate(c) == ALL
     assert db.user_version(c) == LATEST
     assert schema(c) == spec_schema()
-    assert len(schema(c)) == 19
+    assert len(schema(c)) == 21
 
 
 def test_migrate_rerun_is_noop(db_path: Path) -> None:
@@ -105,9 +105,9 @@ def test_failed_migration_rolls_back(conn: sqlite3.Connection) -> None:
 
 
 def test_newer_database_is_left_alone(conn: sqlite3.Connection) -> None:
-    conn.execute("PRAGMA user_version = 7")
+    conn.execute(f"PRAGMA user_version = {LATEST + 1}")
     assert db.migrate(conn) == []
-    assert db.user_version(conn) == 7
+    assert db.user_version(conn) == LATEST + 1
 
 
 def test_migrations_are_numbered_without_gaps() -> None:
