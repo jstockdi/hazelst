@@ -28,6 +28,7 @@ from typing import Any
 import httpx
 
 from hazelst.config import Mountain
+from hazelst.sources import snow_unit
 from hazelst.sources.base import Fetched, get
 from hazelst.sources.open_meteo import (
     FINE_MODELS,
@@ -120,6 +121,7 @@ def normalize(fetched: Fetched) -> list[HourlyRow]:
         raise NormalizeError(f"unknown model {model!r}")
     if len(locations) != len(keys):
         raise NormalizeError(f"{len(locations)} locations for {len(keys)} mountains")
+    first_hour = snow_unit.historical_first_hour(model)
     rows: list[HourlyRow] = []
     for key, loc in zip(keys, locations, strict=True):
         if loc.get("utc_offset_seconds", 0) != 0:
@@ -140,6 +142,9 @@ def normalize(fetched: Fetched) -> list[HourlyRow]:
             if columns["snowfall_in"][i] is None:
                 continue
             values_at = {c: columns[c][i] if c in columns else None for c in COLUMNS}
+            values_at["snowfall_in"] = snow_unit.to_current_unit(
+                values_at["snowfall_in"], valid, first_hour
+            )
             rows.append(
                 HourlyRow(
                     mountain=key,

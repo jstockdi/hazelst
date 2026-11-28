@@ -66,7 +66,8 @@ CREATE TABLE forecast_hourly (
   elevation TEXT,                           -- summit | base
   issued_at TEXT,                           -- model run time from Open-Meteo meta.json, not fetch time
   valid_at TEXT, lead_h INT,
-  snowfall_in REAL, precip_in REAL, temp_f REAL, gust_mph REAL,
+  snowfall_in REAL,                         -- 0.7 cm per mm of snow water for every model but NBM (native); archived GFS and HRRR from before 2026-03-28 18Z converted to it (J41, migration 0009)
+  precip_in REAL, temp_f REAL, gust_mph REAL,
   freezing_level_ft REAL, snow_depth_in REAL,
   t850_f REAL, rh850 REAL, ws850_mph REAL, wd850 REAL,
   PRIMARY KEY (fetch_id, mountain, model, elevation, valid_at)

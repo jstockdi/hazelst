@@ -54,6 +54,10 @@ replaces the fixed 7:1 with a ratio fitted to each resort's own reports
 
 - **Snow water** per model-hour = `snowfall_in / 7`, which keeps each model's
   rain / snow split (`precip_in` is not used).
+  The archive held GFS and HRRR at 0.7 of that unit for model runs before
+  2026-03-28 18Z; those hours are converted before they are stored, so fits,
+  the method choice, scores, and live forecasts read one unit
+  (data-sources.md, "GFS and HRRR snowfall unit (J41)"; decisions row 38).
 - **Cells**: per mountain, per model (and `raw_mean`, the fit of the models'
   mean), per summit 2 m temperature band of the hour (≤ 15 °F, 15–25 °F,
   25–32 °F, > 32 °F; upper bounds inclusive; each model's own temperature),

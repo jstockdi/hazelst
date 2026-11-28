@@ -881,6 +881,48 @@ and `cmc_gem_hrdps`.
   (about 110 calls a minute), and the first HTTP 429 stops the command (J25
   hit 429s at one call per point).
 
+### GFS and HRRR snowfall unit (J41)
+
+Open-Meteo's `snowfall` is snow water × 0.7 cm per mm. For GFS and HRRR the
+stored snow water was itself precipitation × frozen percent × 0.7 until
+open-meteo commit `a8d928976` (2026-02-26), so `snowfall` was 0.7 of the unit
+every other 7:1 model has. The change reached the data with the 2026-03-28 18Z
+runs, and the archive was not rewritten. Ratios fitted on the older days and
+applied to live GFS and HRRR were about 1 ÷ 0.7 = 1.43 times too high.
+
+**First hour in today's unit** (checked 2026-11-28, hour by hour, at up to 141
+cold points per model where every hour of one unit equals 0.7 × precipitation
+and no hour of the other does):
+
+| Series | GFS (`gfs_global`) | HRRR (`ncep_hrrr_conus`) |
+|---|---|---|
+| Previous Runs `previous_day1` (`lead_h` 0) | 2026-03-29 18Z | 2026-03-29 18Z |
+| `previous_day2` (24) | 2026-03-30 18Z | not stored |
+| `previous_day3` (48) | 2026-03-31 18Z | not stored |
+| `previous_day4` (72) | 2026-04-01 18Z | not stored |
+| `previous_day5` (96) | 2026-04-02 18Z | not stored |
+| Unsuffixed, Previous Runs and Historical Forecast | 2026-03-28 19Z | 2026-03-28 17Z |
+
+`gfs_seamless` (kept, not read) is HRRR at lead 1 and `gfs_global` at leads
+2–5, so it follows the same Previous Runs dates. The last old `previous_day1`
+hour seen for HRRR is 2026-03-29 17Z. Nothing else is affected: before the
+change, deep-cold snowfall ÷ 7 ÷ precipitation in the stored rows (summit
+≤ 14 °F, sum over hours) is 0.63–0.67 for `gfs_global` by lead and 0.70 for
+HRRR, against 0.93–0.98 for `gem_global`, `gem_seamless`, and HRDPS; the
+per-hour median is 0.98–1.01 for those, ECMWF 9 km, and AIFS in every month
+with 10 or more such hours. NBM's snowfall is native. ECMWF 0.25° has no archived
+snowfall. Live: `gfs_global`, `gfs_seamless`, HRRR, ECMWF 0.25° and 9 km,
+AIFS, GEM, and HRDPS are all 1.00 (2026-11-25..30), so the rows collected
+since launch are in today's unit. The 0.7 reaches back at least to January
+2022 in the Historical Forecast.
+
+**Correction** (`sources/snow_unit.py`, decisions row 38): the backfill
+normalizers divide those hours by 0.7 as they read a response, and migration
+0009 did the same once for the rows already stored. `fetch.body` keeps the
+served values. Precipitation and temperature are unchanged. Hourly values
+carry the archive's 0.1 mm step, so one corrected hour can differ from the
+same forecast served today by up to one step; sums do not drift.
+
 ### Season backfill (J22)
 
 `hazelst season-backfill --from D --to D [--sources a,b]` loads report days

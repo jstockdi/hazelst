@@ -202,7 +202,9 @@ def test_previous_runs_normalize_lead_and_models() -> None:
     assert len(rows) == 2 * 2 * 48
     first = rows[0]
     assert (first.elevation, first.issued_at, first.lead_h) == ("summit", None, 48)
-    assert (first.snowfall_in, first.precip_in, first.temp_f) == (0.3, 0.01, 20.0)
+    # GFS from before 2026-03-28 18Z is served at 0.7 of today's unit (snow_unit.py).
+    assert (first.snowfall_in, first.precip_in, first.temp_f) == (0.429, 0.01, 20.0)
+    assert {r.snowfall_in for r in rows if r.model == "gem_global"} == {0.3}
     assert first.valid_at == "2026-02-06T00:00:00+00:00"
 
 
@@ -249,7 +251,11 @@ def test_previous_runs_requests_global_and_finer_models() -> None:
     assert "850hPa" not in fine["hourly"] and "wind_speed_unit" not in fine
     rows = previous_runs.normalize(_fetched(1, mountains, previous_runs.FINE_MODELS))
     assert {r.model for r in rows} == set(previous_runs.FINE_MODELS)
-    assert {(r.lead_h, r.snowfall_in, r.t850_f) for r in rows} == {(0, 0.2, None)}
+    assert {(r.model, r.lead_h, r.snowfall_in, r.t850_f) for r in rows} == {
+        ("ncep_hrrr_conus", 0, 0.286, None),  # 0.2 / 0.7 (snow_unit.py)
+        ("gem_hrdps_continental", 0, 0.2, None),
+        ("ncep_nbm_conus", 0, 0.2, None),
+    }
 
 
 def test_previous_runs_lead_day_1_adds_the_850_hpa_variables() -> None:
@@ -412,13 +418,13 @@ def test_backfill_seeds_skill_per_mountain_and_model(cfg: config.Config) -> None
     }
     # The finer models are backfilled for lead day 1 only.
     assert {r[2] for r in cells if open_meteo.is_fine(r[1])} == {"1d"}
-    # Lead day N carries 0.1 x N in/h: day 1 forecasts 2.4 in, verified against the
-    # resort-reported 6 in from SnoCountry (ahead of NOHRSC's 3.17 in).
+    # Lead day N is served as 0.1 x N in/h: GFS day 1 is 2.4 / 0.7 in (snow_unit.py),
+    # verified against the resort-reported 6 in from SnoCountry (ahead of NOHRSC's 3.17 in).
     killington = conn.execute(
         "SELECT bias_ratio FROM skill WHERE mountain = 'killington' AND model = 'gfs_global'"
         " AND lead_bucket = '1d' AND tag = ''"
     ).fetchone()[0]
-    assert killington == pytest.approx(2.4 / 6.0, abs=0.01)
+    assert killington == pytest.approx(2.4 / 0.7 / 6.0, abs=0.01)
     assert summary["skill"] == len(cells)
 
 
