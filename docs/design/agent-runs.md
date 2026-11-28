@@ -87,7 +87,7 @@ job lock, and a failed step does not stop the next one.
 
 | Job | When | Steps | Claude roles |
 |-----|------|-------|--------------|
-| `ingest-forecast` | 6:45 AM, 8:10 AM, 2:30 PM | Open-Meteo (summit, base), NWS grids, alerts, discussions → `fetch` → normalize (`forecast_hourly` from 6 AM local on the ingest date) | — |
+| `ingest-forecast` | 6:45 AM, 8:10 AM, 2:30 PM | Open-Meteo (summit, base), NWS grids, alerts, discussions → `fetch` → normalize (`forecast_hourly` from 6 AM local on the ingest date); then the precipitation-type fields (J40) → `forecast_precip`, whose failure is logged and never fails the job | — |
 | `ingest-obs` | 6:50 AM, 8:10 AM, 2:30 PM | Resort adapters, PNS, LSR, NOHRSC → `fetch` → `observation`, `snow_report` | `conditions-extract`, only when an adapter fails |
 | `report-build` | 7:00 AM | derive → digest → `report-write` → `report-check` → (`report-revise` → `report-check`, up to 3 rounds) → `report` | `report-write`, `report-revise` |
 | `report-refresh` | 8:15 AM, 2:40 PM | re-derive from the latest ingest; update numbers, alerts, conditions; re-run `report-check` against the newest checked draft of the day (the `agent_call` output that passed) and revise it (up to 3 rounds) if it now fails; with no checked draft today, write one as `report-build` does | `report-revise` only if the check now fails; `report-write` only without a checked draft |

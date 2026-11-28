@@ -393,6 +393,29 @@ def _cmd_elevations_fill(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_elevations_model_grid(args: argparse.Namespace) -> int:
+    """Each model's grid cell and its elevation per mountain (`model_grid`; rerunnable)."""
+    from hazelst.sources import open_meteo_precip
+
+    cfg = config.load()
+    conn = _open_db(cfg)
+    try:
+        with base.make_client(cfg.settings.nws_user_agent) as client:
+            cfg = config.effective(cfg, conn)
+            db.sync_mountains(conn, cfg.mountains)
+            results, errors = open_meteo_precip.grid_cells(client, cfg.mountains)
+        for located, read, rows in results:
+            with db.transaction(conn):
+                base.store_fetch(conn, None, located)
+                fetch_id = base.store_fetch(conn, None, read)
+                open_meteo_precip.store_grid(conn, fetch_id, rows)
+    finally:
+        conn.close()
+    cells = [r._asdict() for _, _, rows in results for r in rows]
+    print(json.dumps({"rows": len(cells), "errors": errors, "cells": cells}, indent=2))
+    return 1 if errors else 0
+
+
 def _cmd_elevations_nohrsc(args: argparse.Namespace) -> int:
     """Center and ground elevation of the NOHRSC pixel containing each mountain's point.
 
@@ -880,6 +903,10 @@ def build_parser() -> argparse.ArgumentParser:
     elev_sub = p_elev.add_subparsers(dest="elevations_command", metavar="<elevations-command>")
     p_fill = elev_sub.add_parser("fill", help="set snow_report.elev_ft where it is NULL")
     p_fill.set_defaults(handler=_cmd_elevations_fill)
+    p_model_grid = elev_sub.add_parser(
+        "model-grid", help="store each model's grid cell and its elevation per mountain"
+    )
+    p_model_grid.set_defaults(handler=_cmd_elevations_model_grid)
     p_pixels = elev_sub.add_parser(
         "nohrsc-pixels",
         help="ground elevation of each mountain's NOHRSC pixel center (for config/mountains.json)",

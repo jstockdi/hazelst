@@ -9,7 +9,7 @@ All sources below are free and keyless (NWS requires a `User-Agent` header).
 
 | Source | Endpoint | Fields used | Feeds |
 |--------|----------|-------------|-------|
-| **Open-Meteo Forecast** | `api.open-meteo.com/v1/forecast` — one call per elevation for all mountains (comma-separated `latitude`/`longitude`/`elevation` in meters; response is a list); `precipitation_unit=inch`, `past_days=7` | Hourly `snowfall`, `precipitation`, `temperature_2m`, `wind_speed_10m`, `wind_gusts_10m`, `freezing_level_height`; pressure-level `wind_direction_850hPa`, `wind_speed_850hPa`, `temperature_850hPa`, `relative_humidity_850hPa`. `elevation=` set to summit, then base. Models: GFS global, ECMWF IFS 0.25°, GEM global (J34: the pure global models, not the `*_seamless` blends); a second call per elevation for the finer models (J29: ECMWF IFS 9 km, HRRR, HRDPS, NBM, AIFS; `snowfall`, `precipitation`, `temperature_2m`) | 1d/3d/5d snow, ranges, temps, gusts, mixing, upslope tag; day-1 candidates (finer models) |
+| **Open-Meteo Forecast** | `api.open-meteo.com/v1/forecast` — one call per elevation for all mountains (comma-separated `latitude`/`longitude`/`elevation` in meters; response is a list); `precipitation_unit=inch`, `past_days=7` | Hourly `snowfall`, `precipitation`, `temperature_2m`, `wind_speed_10m`, `wind_gusts_10m`, `freezing_level_height`; pressure-level `wind_direction_850hPa`, `wind_speed_850hPa`, `temperature_850hPa`, `relative_humidity_850hPa`. `elevation=` set to summit, then base. Models: GFS global, ECMWF IFS 0.25°, GEM global (J34: the pure global models, not the `*_seamless` blends); a second call per elevation for the finer models (J29: ECMWF IFS 9 km, HRRR, HRDPS, NBM, AIFS; `snowfall`, `precipitation`, `temperature_2m`); then the precipitation-type fields (J40), collected only | 1d/3d/5d snow, ranges, temps, gusts, mixing, upslope tag; day-1 candidates (finer models) |
 | **NWS gridpoint** | `api.weather.gov/gridpoints/{office}/{x},{y}` (grid from `/points/{lat},{lon}`, cached) | `snowfallAmount`, `iceAccumulation` (mm, ISO-8601 intervals, ~3 days), `windGust` | Cross-check of 1d/3d totals; ice |
 | **NWS alerts** | `api.weather.gov/alerts/active?point={lat},{lon}` | Event, headline, onset/expires | Cautions section |
 | **NWS Area Forecast Discussion** | `api.weather.gov/products/types/AFD/locations/{BTV,ALY,GYX}` | Key Messages + Discussion text | Narrative: storm type, timing, mixing, confidence |
@@ -123,6 +123,111 @@ was GEM Regional (10 km) under `gem_seamless`; it is GEM Global now, so
 every window uses one GEM. Stored rows of
 `gfs_seamless` and `gem_seamless` stay (row 9) but no reader counts them
 (`open_meteo.KNOWN_MODELS`).
+
+### Precipitation-type fields (J40, verified live 2026-11-28)
+
+Collected at every `ingest-forecast`, at summit and base, into
+`forecast_precip`; **nothing reads them** (decisions row 37).
+`sources/open_meteo_precip.py`: six requests (`fetch.source =
+open_meteo_precip`), one at a time, sent after every other forecast source is
+stored. Same options as the forecast call, `past_days=1`.
+
+| Request (summit, base) | Models | Variables | Days | Weight each |
+|---|---|---|---|---|
+| `global` | `gfs_global`, `ecmwf_ifs025`, `gem_global` | `wet_bulb_temperature_2m`, `temperature_925hPa`, `weather_code`, `precipitation_type` | 7 | 9.6 |
+| `fine` | `ecmwf_ifs`, `ncep_hrrr_conus`, `gem_hrdps_continental`, `ecmwf_aifs025_single` | `wet_bulb_temperature_2m`, `temperature_850hPa`, `temperature_925hPa`, `freezing_level_height`, `weather_code` | 3 (as J29) | 16 |
+| `nbm` | `ncep_nbm_conus` | `wet_bulb_temperature_2m`, `weather_code`, `snowfall_height`, `snowfall_probability`, `rain_probability`, `freezing_rain_probability`, `ice_pellets_probability`, `snowfall_water_equivalent` | 7 | 8 |
+
+Which model serves which field (hours with a value; `—` is `undefined`, stored
+NULL). The same cells are filled at summit and base.
+
+| Model | wet bulb | 850 hPa | 925 hPa | freezing level | `weather_code` | `precipitation_type` | snow level, four probabilities, snow water |
+|---|---|---|---|---|---|---|---|
+| `gfs_global` | ✓ | `forecast_hourly` | ✓ | `forecast_hourly` | ✓ | — | — |
+| `ecmwf_ifs025` | ✓ | `forecast_hourly` | ✓ | — | ✓ | ✓ | — |
+| `gem_global` | ✓ | `forecast_hourly` | ✓ | — | ✓ | — | — |
+| `ecmwf_ifs` (9 km) | ✓ | — | — | — | ✓ | — (accepted, all null; not requested) | — |
+| `ncep_hrrr_conus` | ✓ | ✓ | ✓ | ✓ | ✓ | — | — |
+| `gem_hrdps_continental` | ✓ | ✓ | ✓ | — | ✓ | — | — |
+| `ncep_nbm_conus` | ✓ | — | — | — | ✓ | — | ✓ |
+| `ecmwf_aifs025_single` | ✓ | ✓ | ✓ | — | ✓ | — | — |
+
+- **Failures.** A request that gets no response, or is not sent because the
+  step's 60 s budget is spent, is stored as a `fetch` row with
+  `http_status = 0` and `params.meta.error`; an HTTP error or an unreadable
+  response keeps its status, body, and the same `error`. The step's log line
+  and the run summary (`open_meteo_precip`) list every error. A failure never
+  fails the ingest, and a success does not count as a forecast source. One
+  retry, 15 s timeout.
+- **`precipitation_type`** (ECMWF parameter `ptype`) follows
+  [GRIB2 code table 4.201](https://codes.ecmwf.int/grib/format/grib2/ctables/4/201/);
+  Open-Meteo lists the codes the IFS uses
+  ([ECMWF API docs](https://open-meteo.com/en/docs/ecmwf-api), read 2026-11-28):
+
+  | Code | Meaning | Code | Meaning |
+  |---|---|---|---|
+  | 0 | no precipitation | 6 | wet snow |
+  | 1 | rain | 7 | mixture of rain and snow |
+  | 3 | freezing rain | 8 | ice pellets |
+  | 5 | snow | 12 | freezing drizzle |
+
+  - It describes the **model's grid cell, not the summit**: identical in
+    1,344 of 1,344 hours requested at summit and at base elevation (all eight
+    mountains, 7 days), and 1 (rain) in 187 wet hours with the summit's
+    adjusted 2 m temperature below 0 °C.
+  - Only native steps carry a code. ECMWF's steps are 3-hourly to 144 h and
+    6-hourly after; Open-Meteo interpolates the hours between with its default
+    Hermite curve (`EcmwfVariable.swift`, `interpolation`), so they also hold
+    −1, 2, 4, 9, 10, and 11, which are not IFS codes. Through 144 h the
+    3-hourly steps held only 0, 1, 3, 5, 6, 7, and 12. Values are stored as
+    served; a reader must use native steps only.
+- **NBM snow level.** `snowfall_height` is NBM's `SNOWLVL`, metres above mean
+  sea level (served in feet with our options); 0 is a value, not a gap.
+- **Skipped.** `rain`, `showers`, and `snowfall_water_equivalent` derive from
+  stored fields for every model but NBM: `snowfall` (cm) is 0.7 ×
+  `snowfall_water_equivalent` (mm) exactly (largest difference 4e-16), and
+  `precipitation` = rain + showers + snow water (exactly; within 0.1 mm
+  rounding at ECMWF 9 km), so the liquid total derives as precipitation less
+  snow water. For NBM, whose `snowfall` is native, the depth-to-water ratio
+  ran from 2 to 13 and snow water was 0 in 34 hours with snow: Open-Meteo computes it from NBM's own
+  snow-to-liquid ratio (`SNOWLR`, not otherwise served;
+  `NbmVariableDownloadable.swift`), so `snowfall_water_equivalent` is
+  collected for NBM only.
+- **Call weight.** Open-Meteo counts each location as
+  max(1, variables × models / 10), times days / 14 above 14 days
+  (`ForecastApiResult.swift`, `calculateQueryWeight`). Per run: 72 before
+  (2 × 24 global, 2 × 12 finer), 139.2 with these requests (2 × 33.6). Three
+  runs a day: 216 before, 417.6 after, of 10,000 (600 a minute, 5,000 an
+  hour). Requests are sequential because the free API also limits concurrency
+  (`RateLimiter.swift`).
+
+**Grid elevation** (`model_grid`, `hazelst elevations model-grid`; reference
+data, rerun when a model changes). The forecast response does not carry it:
+`elevation` echoes the request, and a multi-model response has one
+`latitude`/`longitude`. Two requests per model (16 in all, weight 256, run once)
+locate the cell served for each summit and base, then read `elevation=nan`
+("the API uses the average grid-cell height") at that cell's own coordinates.
+A plain `elevation=nan` request at the mountain's point is not enough: with
+`cell_selection=land` Open-Meteo chooses the cell by elevation match within a
+small search box and `nan` takes the nearest (`Gridable.swift`), so it named a
+different cell from the one served at 8 of 16 HRRR and 12 of 16 NBM points
+(eight mountains, summit and base). Read
+2026-11-28, all 128 cells:
+
+| Model | Summit cells, ft (Killington) | Same cell at summit and base |
+|---|---|---|
+| `gfs_global` | 1,260–2,005 (1,831) | 8 of 8 |
+| `ecmwf_ifs025`, `ecmwf_aifs025_single` | 577–2,415 (1,837) | 8 of 8 |
+| `gem_global` | 955–2,254 (1,742) | 8 of 8 |
+| `ecmwf_ifs` | 715–2,244 (1,969) | 6 of 8 |
+| `ncep_hrrr_conus` | 1,198–3,409 (3,409) | 0 of 8 |
+| `gem_hrdps_continental` | 1,089–2,854 (2,822) | 1 of 8 |
+| `ncep_nbm_conus` | 1,585–3,773 (3,773) | 0 of 8 |
+
+Where one cell serves both (GFS, ECMWF 0.25°, GEM global, AIFS),
+`precipitation` is identical at summit and base but `snowfall` differs in 1–45
+of 1,344 hours, so the requested elevation moves the rain/snow split, not the
+amount of precipitation. Recorded, not acted on.
 
 ### NWS request details (verified 2026-11-26)
 

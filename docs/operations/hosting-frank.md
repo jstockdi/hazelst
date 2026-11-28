@@ -153,6 +153,10 @@ today; if one is added, this is the allowlist.
 
   Measured locally on 2026-11-26: 3 requests and about 2 s per month (132
   stations in batches of 50), about 2,200 `snow_report` rows per winter month.
+- **Model grid cells** (J40, manual, once after its deploy and when a model
+  changes): `docker exec hazelst hazelst elevations model-grid` stores each
+  model's grid cell and elevation per mountain in `model_grid` (16 requests,
+  about 35 s).
 - **Report elevations** (J25, manual, once after the J25 deploy): fill
   `snow_report.elev_ft` for rows stored before J25, re-score the backfilled
   range, and read the scores by observation elevation:

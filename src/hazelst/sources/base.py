@@ -116,6 +116,22 @@ def get(
     raise SourceError(f"{source}: GET {url} failed after {retries + 1} attempts: {last_error}")
 
 
+def failed(
+    source: str, url: str, params: Mapping[str, Any], meta: Mapping[str, Any], error: str
+) -> Fetched:
+    """A request with no response, for its `fetch` row: status 0, empty body, `meta.error`."""
+    return Fetched(
+        source=source,
+        url=url,
+        params=dict(params),
+        http_status=0,
+        fetched_at=utc_now(),
+        ms=0,
+        body=b"",
+        meta={**meta, "error": error},
+    )
+
+
 # --- fetch rows ---------------------------------------------------------------
 
 

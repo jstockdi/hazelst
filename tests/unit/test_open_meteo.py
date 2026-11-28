@@ -159,8 +159,12 @@ def test_ingest_forecast_fills_forecast_hourly(
         "SELECT source, count(*) FROM fetch WHERE source LIKE 'open_meteo%' GROUP BY source"
     ).fetchall()
     # The finer models' call and their meta.json files 404 in these fixtures (recorded
-    # before J29): stored, reported, and not fatal.
-    assert dict((r[0], r[1]) for r in sources) == {"open_meteo": 4, "open_meteo_meta": 8}
+    # before J29): stored, reported, and not fatal. So do the precip-type calls (J40).
+    assert dict((r[0], r[1]) for r in sources) == {
+        "open_meteo": 4,
+        "open_meteo_meta": 8,
+        "open_meteo_precip": 6,
+    }
     assert summary["open_meteo"]["fine_forecast_hourly"] == 0
     assert summary["open_meteo"]["fine_errors"] == ["summit: HTTP 404", "base: HTTP 404"]
 

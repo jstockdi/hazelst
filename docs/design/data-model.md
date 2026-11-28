@@ -23,7 +23,7 @@ the lock writes no `run` row.
 | Layer | Tables | Written by | Mutable? |
 |-------|--------|------------|----------|
 | **Raw** | `run`, `fetch` | every job | append-only |
-| **Normalized** | `forecast_hourly`, `nws_grid`, `discussion`, `alert`, `observation`, `snow_report` | ingest jobs, from `fetch` | append-only; rebuildable from Raw |
+| **Normalized** | `forecast_hourly`, `forecast_precip`, `model_grid`, `nws_grid`, `discussion`, `alert`, `observation`, `snow_report` | ingest jobs, from `fetch` | append-only; rebuildable from Raw |
 | **Derived** | `forecast_window`, `forecast_day`, `verification`, `skill`, `snow_ratio`, `method_gate` | build / verify / learn jobs | recomputed |
 | **Published** | `report`, `agent_call` | build job | append-only (new version per rerun) |
 | **Knowledge** | `knowledge`, `config_change` | `knowledge-propose` + owner | status changes only |
@@ -55,7 +55,7 @@ CREATE TABLE run (
 CREATE TABLE fetch (
   id INTEGER PRIMARY KEY, run_id INT REFERENCES run,
   source TEXT, url TEXT, params JSON,
-  http_status INT, fetched_at TEXT, ms INT,
+  http_status INT, fetched_at TEXT, ms INT, -- http_status 0 (J40, open_meteo_precip): no response; params.meta.error says why
   body_sha256 TEXT, body BLOB               -- gzip; identical bodies stored once (dedupe on sha)
 );
 
@@ -70,6 +70,28 @@ CREATE TABLE forecast_hourly (
   freezing_level_ft REAL, snow_depth_in REAL,
   t850_f REAL, rh850 REAL, ws850_mph REAL, wd850 REAL,
   PRIMARY KEY (fetch_id, mountain, model, elevation, valid_at)
+);
+CREATE TABLE forecast_precip (               -- migration 0008 (J40): precipitation-type fields, collected at every ingest; no reader yet (decisions row 37)
+  fetch_id INT REFERENCES fetch, mountain TEXT REFERENCES mountain,
+  model TEXT, elevation TEXT,               -- as forecast_hourly; fetch.source 'open_meteo_precip'
+  valid_at TEXT, lead_h INT,                -- the model run is valid_at - lead_h
+  wet_bulb_f REAL, t850_f REAL, t925_f REAL, -- t850_f and freezing_level_ft: finer models only (the global models' are in forecast_hourly)
+  freezing_level_ft INT,                    -- HRRR
+  weather_code INT,                         -- WMO code
+  precip_type INT,                          -- ECMWF IFS 0.25 only: ptype at the model's grid cell; codes at native steps only (data-sources.md)
+  snow_level_ft INT,                        -- NBM only, as the rest
+  snow_prob_pct INT, rain_prob_pct INT, freezing_rain_prob_pct INT, ice_pellets_prob_pct INT,
+  snow_water_in REAL,
+  PRIMARY KEY (fetch_id, mountain, model, elevation, valid_at)
+) WITHOUT ROWID;
+CREATE TABLE model_grid (                   -- migration 0008 (J40): reference data from `hazelst elevations model-grid`
+  model TEXT, mountain TEXT REFERENCES mountain,
+  elevation TEXT,                           -- summit | base: the cell Open-Meteo chooses depends on it
+  checked_at TEXT,                          -- a rerun adds rows; the newest at or before a fetch applies to it
+  fetch_id INT REFERENCES fetch,            -- the elevation=nan request (fetch.source 'open_meteo_grid')
+  requested_ft INT,
+  grid_lat REAL, grid_lon REAL, grid_elev_ft INT,
+  PRIMARY KEY (model, mountain, elevation, checked_at)
 );
 CREATE TABLE nws_grid (
   fetch_id INT, mountain TEXT, layer TEXT,  -- snowfallAmount | iceAccumulation | windGust
@@ -305,6 +327,15 @@ Measured on frank 2026-11-27 (J30): raw bodies add about 3.4 MB/day (ingest-obs
 2.6 MB, ingest-forecast 0.8 MB), `forecast_hourly` about 6 MB/day (11,872 rows
 per ingest at ~174 B/row with its index; 12 MB/day before decisions row 31).
 About 1.6 GB per 170-day season. No pruning; the history is the point.
+
+`forecast_precip` (J40, measured 2026-11-28) adds 13,792 rows per ingest at
+109 B/row (`WITHOUT ROWID`, no second key copy), 1.5 MB, plus 0.08 MB of raw
+bodies: 4.8 MB/day at three ingests, about 0.8 GB per season, so about 2.4 GB
+per season in all. Rows follow decisions row 31 (from 6 AM local on the ingest
+date). The database was 1.03 GB on 2026-11-28, and the four weekly copies
+share its 9.8 GB volume: five copies' worth fill it when the database passes
+about 2 GB, in February 2027 at this rate (March 2027 without J40), so the
+volume has to grow or fewer copies be kept before then.
 
 ## Backup
 
