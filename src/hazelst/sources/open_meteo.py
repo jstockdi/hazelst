@@ -1,7 +1,7 @@
 """Open-Meteo forecast: summit and base hourly series for every mountain.
 
 Two model sets: the three global models (`MODELS`), which feed every window,
-and the finer models (`FINE_MODELS`, J29), which compete for day 1 only. The
+and the finer models (`FINE_MODELS`, J29), which are candidates for day 1 only. The
 global set is the pure global models (J34): Open-Meteo's `gfs_seamless` is
 HRRR for HRRR's whole run and `gem_seamless` is HRDPS for HRDPS's, so the
 seamless ids would count HRRR and HRDPS in the model mean and again as finer

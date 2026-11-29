@@ -13,7 +13,8 @@ from pathlib import Path
 
 import pytest
 
-from hazelst import cli, config, db, jobs, method
+from hazelst import cli, config, db, jobs, method, ratio
+from hazelst.sources import historical_forecast
 from tests.unit.test_learn import add_verification
 from tests.unit.test_ratio import add_hours, add_report
 
@@ -228,13 +229,27 @@ def test_cli_schedule_prints_every_slot(capsys: pytest.CaptureFixture[str]) -> N
 # --- finer models (J29) ----------------------------------------------------------------------
 
 
-def test_a_fine_winner_takes_day_1_and_the_global_rule_keeps_days_2_to_5() -> None:
-    maes = {"raw_mean": 2.0, "resort_ratio": 1.5, "hrrr_ratio": 1.2, "corrected": 1.4}
-    assert method.decide_day1(maes) == ("resort_ratio", {"corrected"}, "hrrr_ratio")
-    assert method.decide_day1({"raw_mean": 2.0, "resort_ratio": 1.97, "nbm_raw": 1.5}) == (
+def test_day_1_uses_a_fine_candidate_only_where_the_owner_set_one() -> None:
+    maes = {"raw_mean": 2.0, "resort_ratio": 1.5, "corrected": 1.4}
+    better = {m: 1.0 for m in ratio.FINE_METHODS}
+    globals_only = ("resort_ratio", {"corrected"}, None)
+    for m in MOUNTAINS:
+        if m.key not in ("loon", "cranmore"):
+            for name in ratio.FINE_METHODS:  # each alone, then all of them
+                assert method.decide_day1(m.key, {**maes, name: 1.0}) == globals_only
+            assert method.decide_day1(m.key, maes | better) == globals_only
+    day1 = {m: method.decide_day1(m, maes | better)[2] for m in ("loon", "cranmore")}
+    assert day1 == {"loon": "nbm_raw", "cranmore": "nbm_ratio"}
+    # Neither a better-scoring candidate nor a live score replaces the owner's choice.
+    assert method.decide_day1("loon", maes | {"nbm_raw": 1.6, "hrdps_ratio": 1.0})[2] == "nbm_raw"
+    # Without a score of its own (NBM too thin, or no data) day 1 stays on the global method.
+    assert method.decide_day1("loon", maes | {"hrdps_ratio": 1.0}) == globals_only
+    assert method.decide_day1(
+        "pico", {"raw_mean": 2.0, "resort_ratio": 1.97, "hrdps_ratio": 1}
+    ) == (
         "raw_mean",
         set(),
-        "nbm_raw",
+        None,
     )
     assert [method.role(m) for m in ("resort_ratio", "corrected", "fine_ratio", "raw_mean")] == [
         "headline",
@@ -242,11 +257,89 @@ def test_a_fine_winner_takes_day_1_and_the_global_rule_keeps_days_2_to_5() -> No
         "day1",
         "headline",
     ]
-    assert method.decide_day1({"raw_mean": 2.0, "resort_ratio": 1.0, "hrrr_ratio": 1.5}) == (
-        "resort_ratio",
-        set(),
-        None,
+
+
+def test_no_candidate_scored_on_short_lead_data_is_set_for_day_1() -> None:
+    short_lead = {ratio.fine_method(m) for m in historical_forecast.MODELS} | {ratio.FINE_RATIO}
+    assert short_lead == {"ifs9_ratio", "aifs_ratio", "fine_ratio"}
+    assert not short_lead & set(method.DAY1_METHODS.values())
+    assert set(method.DAY1_METHODS.values()) <= set(ratio.FINE_METHODS)
+    assert set(method.DAY1_METHODS) <= {m.key for m in MOUNTAINS}
+
+
+def held_2025_26(mountain: str, maes: dict[str, float]) -> dict[str, method.GateRow]:
+    """The gate rows of a mountain whose 2 held-out days miss by each method's MAE."""
+    rows = method._rows(
+        mountain, {m: [v, v] for m, v in maes.items()}, (date(2025, 11, 1), date(2026, 4, 30))
     )
+    return {r.method: r for r in rows}
+
+
+# method_gate on frank, 2026-11-29T00:03Z (held-out 2025-26).
+SUGARBUSH_MAES = {
+    "raw_mean": 1.612, "resort_ratio": 1.273, "corrected": 1.324, "ifs9_ratio": 1.151,
+    "fine_ratio": 1.179, "hrdps_ratio": 1.194, "nbm_raw": 1.244, "hrrr_ratio": 1.314,
+    "nbm_ratio": 1.317, "aifs_ratio": 1.382,
+}  # fmt: skip
+LOON_MAES = {
+    "raw_mean": 1.563, "resort_ratio": 1.51, "corrected": 1.599, "nbm_raw": 1.374,
+    "nbm_ratio": 1.387, "ifs9_ratio": 1.4, "fine_ratio": 1.407, "aifs_ratio": 1.418,
+    "hrdps_ratio": 1.473, "hrrr_ratio": 1.537,
+}  # fmt: skip
+
+
+def test_sugarbush_day_1_is_resort_fitted_and_every_candidate_keeps_its_scores(
+    conn: sqlite3.Connection,
+) -> None:
+    sugarbush = held_2025_26("sugarbush", SUGARBUSH_MAES)
+    assert {m: r.mae_in for m, r in sugarbush.items()} == SUGARBUSH_MAES
+    assert {m: r.role for m, r in sugarbush.items() if r.chosen} == {
+        "resort_ratio": "headline",
+        "corrected": "beneath",
+    }
+    loon = held_2025_26("loon", LOON_MAES)
+    assert {m: r.role for m, r in loon.items() if r.chosen} == {
+        "resort_ratio": "headline",
+        "nbm_raw": "day1",
+    }
+    with db.transaction(conn):
+        method.store(
+            conn, [*sugarbush.values(), *loon.values()], datetime(2026, 11, 29, tzinfo=UTC)
+        )
+    choice = method.load(conn)
+    assert choice.day1 == {"loon": "nbm_raw"}
+    assert choice.headline == {"loon": "resort_ratio", "sugarbush": "resort_ratio"}
+    assert choice.shows("corrected") == ["sugarbush"]
+
+
+def test_twenty_live_days_do_not_choose_another_fine_candidate(conn: sqlite3.Connection) -> None:
+    stored(conn, "raw_mean", "resort_ratio")
+    for i in range(20):
+        d = date(2026, 11, 1) + timedelta(days=i)
+        for mountain in ("sugarbush", "loon"):
+            for name, forecast in (
+                ("raw_mean", 2.0), ("resort_ratio", 3.0), ("nbm_raw", 3.5), ("hrdps_ratio", 4.0),
+            ):  # fmt: skip
+                add_verification(conn, d, mountain, name, forecast, 4.0)
+    conn.commit()
+    cells = [
+        ratio.RatioRow(m, model, ratio.ALL_BANDS, ratio.BOTH_SIDES, 10.0, 20, "2026-11-25")
+        for m in ("sugarbush", "loon")
+        for model in ("ncep_nbm_conus", "gem_hrdps_continental")
+    ]
+    with db.transaction(conn):
+        ratio.store(conn, cells)  # enough fit days: neither model is thin
+    rows = [r for r in method.choose(conn, MOUNTAINS, AS_OF) if r.n == 20]
+    assert {r.mountain for r in rows if r.method == "hrdps_ratio" and r.mae_in == 0} == {
+        "sugarbush",
+        "loon",
+    }
+    chosen = {(r.mountain, r.method): r.role for r in rows if r.chosen}
+    assert chosen == {
+        ("sugarbush", "resort_ratio"): "headline",
+        ("loon", "resort_ratio"): "headline",
+        ("loon", "nbm_raw"): "day1",
+    }
 
 
 def fine_seasons(conn: sqlite3.Connection) -> None:
@@ -264,17 +357,17 @@ def fine_seasons(conn: sqlite3.Connection) -> None:
     conn.commit()
 
 
-def test_choose_takes_fine_candidates_and_leaves_thin_ones_out(conn: sqlite3.Connection) -> None:
+def test_choose_scores_fine_candidates_and_leaves_thin_ones_out(conn: sqlite3.Connection) -> None:
     fine_seasons(conn)
     stored(conn, "raw_mean")  # resort_ratio never stored: raw_mean is the only global method
     rows = {r.method: r for r in method.choose(conn, MOUNTAINS, AS_OF) if r.mountain == "loon"}
     # nbm_raw would score 4.8 in (no error), but NBM has no fit days through 2025-04-30.
     assert "nbm_raw" not in rows and "nbm_ratio" not in rows and "ifs9_ratio" not in rows
     assert rows["hrrr_ratio"].mae_in == 2.4  # 5:1 fitted on 2024-25 vs 20:1 observed
-    assert rows["hrrr_ratio"].chosen and rows["raw_mean"].chosen  # day 1 + days 2-5
-    assert (rows["hrrr_ratio"].role, rows["raw_mean"].role) == ("day1", "headline")
+    assert not rows["hrrr_ratio"].chosen and rows["raw_mean"].chosen  # day 1 too: NBM is thin
+    assert (rows["hrrr_ratio"].role, rows["raw_mean"].role) == ("", "headline")
     with db.transaction(conn):
         method.store(conn, rows.values(), datetime(2026, 11, 27, tzinfo=UTC))
     choice = method.load(conn)
-    assert choice.day1 == {"loon": "hrrr_ratio"}
+    assert choice.day1 == {}
     assert choice.headline == {"loon": "raw_mean"}

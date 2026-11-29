@@ -24,10 +24,14 @@ forecast-method.md, "Method choice":
   below `raw_mean`'s and it has the lowest MAE among the headline candidates;
   a tie for lowest keeps `raw_mean`. `corrected` is shown when its MAE is at
   least 0.05 inch below `raw_mean`'s.
-- **Day 1.** When the winner is a finer-model candidate, it is chosen for day
-  1 only, and the same rule over the global candidates alone picks the method
-  for the windows and days 2-5; both rows are `chosen` (`Choice.day1`,
-  `Choice.headline`).
+- **Day 1** (J43, decisions row 40). Scores do not pick a finer-model candidate.
+  The rule runs over the global candidates alone, and its method covers day 1
+  as well, except at the mountains in `DAY1_METHODS`, where the owner set one
+  candidate for day 1; both rows are `chosen` (`Choice.day1`,
+  `Choice.headline`). Every other candidate's scores are still written, with
+  `chosen` 0. Candidates scored on short-lead data (`ifs9_ratio`, `aifs_ratio`,
+  and `fine_ratio`, which contains them) are not comparable with the day-ahead
+  scores of the rest, so none may be in `DAY1_METHODS`.
 """
 
 from __future__ import annotations
@@ -47,6 +51,9 @@ LIVE_DAYS = 20
 EPSILON = 1e-9
 # Methods shown beside the headline, never as it.
 BESIDE: frozenset[str] = frozenset({corrected.METHOD})
+# The only mountains where a finer-model candidate sets day 1, and which one; a change
+# is an owner decision (decisions row 40).
+DAY1_METHODS: Mapping[str, str] = {"cranmore": "nbm_ratio", "loon": ratio.NBM_RAW}
 # What a chosen `method_gate` row does on the page (`hazelst method choose`, column `role`).
 HEADLINE, BENEATH, DAY1 = "headline", "beneath", "day1"
 
@@ -131,17 +138,15 @@ def candidates(conn: sqlite3.Connection) -> set[str]:
     return stored_methods(conn) | set(ratio.FINE_METHODS)
 
 
-def decide_day1(maes: Mapping[str, float]) -> tuple[str, set[str], str | None]:
+def decide_day1(mountain: str, maes: Mapping[str, float]) -> tuple[str, set[str], str | None]:
     """(headline method, methods beside it, finer-model day-1 method or None).
 
-    The rule runs over every candidate; when a finer-model candidate wins, it
-    takes day 1 and the rule over the global candidates picks the headline.
+    The rule picks the headline from the global candidates. Day 1 follows it unless
+    `DAY1_METHODS` names a candidate for the mountain and it was scored there.
     """
-    headline, beside = decide(maes)
-    if headline not in ratio.FINE_METHODS:
-        return headline, beside, None
-    global_headline, _ = decide({m: v for m, v in maes.items() if m not in ratio.FINE_METHODS})
-    return global_headline, beside, headline
+    headline, beside = decide({m: v for m, v in maes.items() if m not in ratio.FINE_METHODS})
+    day1 = DAY1_METHODS.get(mountain)
+    return headline, beside, day1 if day1 in maes else None
 
 
 def decide(maes: Mapping[str, float]) -> tuple[str, set[str]]:
@@ -171,7 +176,7 @@ def _rows(
 ) -> list[GateRow]:
     """Gate rows for one mountain from each method's absolute errors on the same days."""
     maes = {m: sum(e) / len(e) for m, e in errors.items() if e}
-    headline, beside, day1 = decide_day1(maes)
+    headline, beside, day1 = decide_day1(mountain, maes)
     raw = maes.get(RAW_MEAN)
     test_from, test_to = span if span else (None, None)
     out = []

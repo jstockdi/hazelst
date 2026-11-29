@@ -136,7 +136,7 @@ def ingest_open_meteo(ctx: JobContext) -> dict[str, Any]:
                 kept = open_meteo.normalize(f, runs, since=since)
                 rows += open_meteo.store(ctx.conn, fetch_id, kept)
                 continue
-            # The finer models compete for day 1 only: a failure leaves the global forecast.
+            # The finer models are for day 1 only: a failure leaves the global forecast.
             try:
                 if f.http_status != 200:
                     raise open_meteo.NormalizeError(f"HTTP {f.http_status}")

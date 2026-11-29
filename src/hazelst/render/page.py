@@ -60,7 +60,7 @@ _env.filters["num"] = charts.num
 
 METHOD_LABELS: dict[str, str] = {
     "raw_mean": "model mean",
-    "resort_ratio": "resort ratio",
+    "resort_ratio": "resort-fitted",
     "ifs9_ratio": "ECMWF 9 km ratio",
     "hrrr_ratio": "HRRR ratio",
     "hrdps_ratio": "HRDPS ratio",

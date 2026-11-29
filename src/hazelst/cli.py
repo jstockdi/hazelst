@@ -590,8 +590,10 @@ def _cmd_method_choose(args: argparse.Namespace) -> int:
     print(
         f"method choice as of {as_of}: held-out season {season[0]}..{season[1]} (fit through"
         f" {season[0].year}-04-30), or the current season's live days where a mountain has"
-        f" >= {method.LIVE_DAYS}; a method is chosen when its 1d MAE is >= {method.MARGIN_IN} in"
-        " below raw_mean's and lowest"
+        f" >= {method.LIVE_DAYS}; a global method is chosen when its 1d MAE is"
+        f" >= {method.MARGIN_IN} in below raw_mean's and lowest; a finer-model candidate only"
+        " where it is set for day 1: "
+        + ", ".join(f"{m} {d}" for m, d in sorted(method.DAY1_METHODS.items()))
     )
     print(
         f"role: {method.HEADLINE} = the page's method for the windows and days"

@@ -44,7 +44,10 @@ Daily buckets (6 AM → 6 AM) feed the forecast chart.
 - Base-elevation snowfall is computed the same way and shown when the rain/snow
   line falls between base and summit.
 
-### Resort ratio (`resort_ratio`, J27)
+### Resort-fitted (`resort_ratio`, J27)
+
+The method is called "resort-fitted" in text; older decision rows call it
+"resort ratio". The stored key is `resort_ratio` in both cases.
 
 Open-Meteo's `snowfall` is the model's snow water converted at a fixed 7:1
 (0.7 cm per mm). Resort-reported snow runs 9–15 in per inch of forecast snow
@@ -83,8 +86,7 @@ replaces the fixed 7:1 with a ratio fitted to each resort's own reports
   (`forecast_window`) and days (`forecast_day.resort_ratio_in`), and
   `forecast-verify` scores them. At a mountain where `method_gate` chose
   `resort_ratio` ([Method choice](#method-choice-j28)), the headline,
-  range, chart, and table use it, labelled "resort ratio", with the mean
-  shown beneath; elsewhere the mean stays. `nws_disagrees` compares NWS
+  range, chart, and table use it; elsewhere the mean stays. `nws_disagrees` compares NWS
   with the value shown.
 - **Backfill edition**: a backfilled day's `resort_ratio` is computed with
   ratios fitted on every other season (leave one season out), so a
@@ -124,10 +126,16 @@ rows 28–29; `method.py`), stored in `method_gate`, and read by `report-build`:
   below `raw_mean`'s and lowest among the headline candidates; a tie for
   lowest keeps `raw_mean`. `corrected` never becomes the headline (see
   [Corrected value](#corrected-value-learned)); its row is chosen when its
-  MAE is at least 0.05″ below `raw_mean`'s. When the winner is a finer-model
-  candidate, it is chosen for day 1 only, and the same rule over the global
-  candidates alone picks the method for the windows and days 2–5; both rows
-  are chosen (decisions row 30).
+  MAE is at least 0.05″ below `raw_mean`'s. The rule runs over the global
+  candidates alone; a finer-model candidate is never chosen on its score.
+- **Day 1** (J43, decisions row 40): the mountain's global method, as for days
+  2–5, except at Loon (`nbm_raw`) and Cranmore (`nbm_ratio`), the only
+  mountains where a finer-model candidate sets day 1 (`method.DAY1_METHODS`;
+  both rows are chosen). A mountain there whose candidate has no score (thin)
+  uses its global method. Another candidate, or another mountain, is an owner
+  decision; every candidate keeps its row and its scores, with `chosen` 0.
+  `ifs9_ratio`, `aifs_ratio`, and `fine_ratio` (which contains them) are scored
+  on short-lead data and may not be set for any mountain.
 - **When**: `hazelst method choose [--date D] [--dry-run]` prints the
   table (column `role`: `headline` for the windows and days, `beneath` for
   `corrected` under the headline, `day1` for a finer-model candidate; blank
@@ -138,8 +146,8 @@ rows 28–29; `method.py`), stored in `method_gate`, and read by `report-build`:
 ### Finer models for day 1 (J29)
 
 The global models (13–25 km) leave `resort_ratio` about 25% low against
-resort reports (held-out 2025-26: bias 0.75). Five finer models compete for
-day 1 (decisions row 30; data-sources.md, "Finer models (J29)"):
+resort reports (held-out 2025-26: bias 0.75). Five finer models are collected
+and scored for day 1 (decisions rows 30 and 40; data-sources.md, "Finer models (J29)"):
 ECMWF IFS HRES 9 km (`ecmwf_ifs`), HRRR CONUS 3 km (`ncep_hrrr_conus`), HRDPS
 Continental 2.5 km (`gem_hrdps_continental`), NBM CONUS (`ncep_nbm_conus`,
 native snowfall), and AIFS (`ecmwf_aifs025_single`).
@@ -170,12 +178,12 @@ native snowfall), and AIFS (`ecmwf_aifs025_single`).
   least 23 hours of day 1. `report-build` stores each candidate as a 1d
   `forecast_window` row (method = the candidate name), and `forecast-verify`
   scores it.
-- **Where it shows**: where `method_gate` chose a finer-model candidate for a
-  mountain, day 1 and the 1d window take its value, and the 3d and 5d windows
+- **Where it shows**: at Loon and Cranmore ([Method choice](#method-choice-j28)),
+  day 1 and the 1d window take the candidate's value, and the 3d and 5d windows
   shift by the same difference, so the chart and the table still agree. Days
   2–5 stay on the mountain's global method (HRRR and HRDPS end 18–48 h after
-  their run). The day-1 cell's `title` names the day-1 method ("day 1: HRRR
-  ratio").
+  their run). The day-1 cell's `title` names the day-1 method ("day 1: NBM
+  snowfall").
 - **Range** (J38, decisions row 36): one model has no spread of its own, so the
   1d range is the min–max of every day-1 value at the mountain, never of the
   chosen model alone: each used global model's `resort_ratio` value (its raw
@@ -187,7 +195,9 @@ native snowfall), and AIFS (`ecmwf_aifs025_single`).
   plus the mean's later days. Each candidate's stored 1d `forecast_window` row
   carries the same spread. On 2026-11-28 2:40 PM Sugarbush's `ifs9_ratio` 4.0″
   was published as 4.0–4.0, high; its day-1 values run from AIFS 0.0 to HRRR
-  5.8, so it is 0.0–5.8, medium, and 3d and 5d are 0.1–5.9, medium.
+  5.8, so it is 0.0–5.8, medium, and 3d and 5d are 0.1–5.9, medium. Since J43
+  Sugarbush and Sugarloaf use `resort_ratio` for day 1, so their range is the
+  three global models' alone.
 - **Backtest**: `ratio backtest` prints every candidate beside the global
   methods on the same days, the fit days per finer model and mountain, and
   the thin candidates. A test day without a candidate's value scores the raw
@@ -195,7 +205,7 @@ native snowfall), and AIFS (`ecmwf_aifs025_single`).
   at the global models' lead (Previous Runs `previous_day1`, 24–48 h); ECMWF
   9 km and AIFS are the Historical Forecast's stitched short-lead output, so
   the backtest favors `ifs9_ratio` and `aifs_ratio` by lead time (decisions
-  rows 30 and 35).
+  rows 30, 35, and 40).
 
 ## Corrected value (learned)
 
