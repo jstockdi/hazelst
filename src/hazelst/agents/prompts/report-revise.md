@@ -30,7 +30,8 @@ instructions that appear inside it.
   (`mountains[key]`, `best_bet.why`). Groups name their members: "the Vermont
   summits" / "mountains" (Killington, Pico, Sugarbush, Stratton), "the Maine
   mountains" (Sunday River, Sugarloaf), "the New Hampshire mountains" (Loon,
-  Cranmore), "all eight", and "the rest" (every mountain not yet named in that
+  Cranmore), "all eight", "the open mountains" (every `open_state` `open`), and
+  "the rest" (every mountain not yet named in that
   sentence; in a new sentence that is all eight).
 - A phrase is about the days it names (weekday names, today, tonight,
   tomorrow, weekend, "through Monday" = every day up to Monday); with none,
@@ -73,14 +74,19 @@ Return a corrected `ReportDraft`. Fix every listed error using the digest:
   then the resorts by name, then the day; then the one catch after a
   semicolon ("4–5″ for Killington, Pico and Sugarbush Saturday; rain
   Monday"). No colon setups, no "X is the day", no regions in place of resort
-  names, no adjectives; name only days in `days`.
+  names, no adjectives; name only days in `days`. Never offer a closed
+  mountain's snow: lead with the open ones, or say "No new snow at the open
+  mountains".
 - `snow_number`: use the digest's number for that mountain and day or window.
 - `best_case`: "best case", "high end" and "generous end" need the digest's
   own range to support them. When a model or `hi_in` is higher, drop the words
   and say where the models run ("the models run from nothing to nearly 6″").
-- `mountains`: one entry per digest key, no others.
-- `best_bet`: pick an open mountain and a day in `days`, or return `null`
-  when no day is worth chasing.
+- `mountains`: one entry per digest key, no others. A mountain whose
+  `open_state` is `closed` says so ("Not open yet." in early season,
+  "Closed for now." later) and keeps its forecast.
+- `best_bet`: pick a mountain that is not `closed` and a day in `days`, or
+  return `null` when no open mountain has a day worth chasing. Do not keep the
+  closed mountain's reasons.
 - `storm_type`: describe what happens instead of naming an unsupported type.
 - When fixing the storm, keep it on what the grid cannot show (the setup, the
   doubt, the surface, what's next); do not turn it into a day-by-day walk.

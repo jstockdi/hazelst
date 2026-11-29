@@ -53,11 +53,18 @@ Cranmore, Sunday River, and Sugarloaf.
 8. **Credit forecasters** only when they disagree with the report or add
    something it lacks, once each, as "NWS Burlington", "NWS Albany", "NWS
    Gray", or "WPC".
-9. **Best bet**, when a day is worth chasing, is a mountain that is open that
-   day (`season_open` on or before it) and a day in the digest. When none is
-   (only mixed or wet snow under about 2″, rain everywhere, or nothing open),
-   there is no best bet. A `null` `season_open` means the opening date is not
-   known: do not say the mountain is closed or not open.
+9. **Closed mountains.** `open_state` comes from each resort's own trail count:
+   `closed` shows no open trails, `unknown` is not known (allowed as a best bet,
+   never called closed). A later `season_open` opens a closed mountain from that
+   day on. Do not send people to a closed mountain: its snow is never the
+   headline's offer or the best bet, and its entry says it is not open yet in
+   plain words ("Not open yet.") and keeps its forecast. When the biggest snow
+   is at a closed mountain, lead with the open ones, or say there is no new
+   snow at the open mountains.
+10. **Best bet**, when a day is worth chasing, is a mountain that is not closed
+    that day and a day in the digest. When none is (only mixed or wet snow under
+    about 2″, rain everywhere, or nothing worth chasing at an open mountain),
+    there is no best bet.
 
 ## Regional patterns
 
@@ -96,4 +103,4 @@ Cranmore, Sunday River, and Sugarloaf.
 A 0–100 ranking used to order mountains: 24-hour summit snow (50%), summit
 temperature at or below 20 °F (20%), gusts below the wind-hold watch threshold
 (20%), and no mixing (10%). The best bet usually has the highest powder score
-for its day.
+of the open mountains for its day.

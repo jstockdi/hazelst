@@ -9,6 +9,7 @@ corrected narrative and must pass every rule.
 from __future__ import annotations
 
 import json
+import re
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -16,6 +17,7 @@ from typing import Any
 import pytest
 
 from hazelst import report_check
+from hazelst.agents.prompts import role_prompt
 from hazelst.agents.schemas import ReportDraft
 from hazelst.digest import ReportDigest
 from hazelst.report_check import check, precip_words
@@ -218,7 +220,8 @@ def test_best_bet_unknown_mountain_and_day() -> None:
 
 def test_best_bet_must_be_open() -> None:
     data = edit_mountain(load("digest.json"), "sunday_river", season_open="2026-11-28")
-    errors = check(draft(), ReportDigest.model_validate(data))
+    not_open = draft(sunday_river="Opens Saturday. " + draft().mountains["sunday_river"])
+    errors = check(not_open, ReportDigest.model_validate(data))
     assert [str(e) for e in errors] == [
         "best_bet: Sunday River opens 2026-11-28, after the best-bet day 2026-11-26"
     ]
@@ -749,3 +752,151 @@ def test_best_case_rule_runs_in_check() -> None:
     data = json.loads((CORPUS / "call-9.json").read_text())["output"]
     draft = ReportDraft.model_validate({**data, "storm": storm})
     assert "best_case" in rules(check(draft, sugarbush_digest()))
+
+
+# --- closed mountains (J42) --------------------------------------------------------------------
+# The 2026-11-28 7 AM digest (call 9) with that morning's open states: Killington, Sunday
+# River, and Sugarloaf open, the other five closed.
+
+NOV_28_OPEN = {"killington": 7, "sunday_river": 3, "sugarloaf": 4}
+
+
+def nov_28(**states: dict[str, Any]) -> ReportDigest:
+    data = json.loads((CORPUS / "call-9.json").read_text())["digest"]
+    for m in data["mountains"]:
+        trails = NOV_28_OPEN.get(m["key"], 0)
+        m["open_state"], m["trails_open"] = "open" if trails else "closed", trails
+        m.update(states.get(m["key"], {}))
+    return ReportDigest.model_validate(data)
+
+
+def nov_28_draft(**fields: Any) -> ReportDraft:
+    match = re.search(r"```json\n(.*?)\n```", role_prompt("report-write"), re.S)
+    assert match is not None
+    return ReportDraft.model_validate({**json.loads(match.group(1)), **fields})
+
+
+def nov_28_entries(**entries: str) -> dict[str, str]:
+    return {**nov_28_draft().mountains, **entries}
+
+
+def bet(mountain: str, day: str = "2026-11-28") -> dict[str, str]:
+    return {"mountain": mountain, "day": day, "why": "Worth the drive."}
+
+
+def errors_for(digest: ReportDigest | None = None, **fields: Any) -> list[str]:
+    return [str(e) for e in check(nov_28_draft(**fields), digest or nov_28())]
+
+
+def test_published_nov_28_report_fails_on_closed_sugarbush() -> None:
+    data = json.loads((CORPUS / "call-9.json").read_text())["output"]
+    errors = [str(e) for e in check(ReportDraft.model_validate(data), nov_28())]
+    assert errors == [
+        "headline: offers snow at Sugarbush, which is closed; lead with the open mountains",
+        *(
+            f"mountains: {name} is closed, but its entry does not say it is not open"
+            for name in ("Pico", "Sugarbush", "Stratton", "Loon", "Cranmore")
+        ),
+        "best_bet: Sugarbush is closed (its own report shows 0 trails open);"
+        " pick an open mountain or null",
+    ]
+
+
+def test_best_bet_is_never_a_closed_mountain() -> None:
+    assert errors_for(best_bet=bet("killington")) == []
+    assert errors_for(best_bet=None) == []
+    (error,) = errors_for(best_bet=bet("sugarbush"))
+    assert error.startswith("best_bet: Sugarbush is closed")
+    unknown = nov_28(sugarbush={"open_state": "unknown"})
+    assert errors_for(unknown, best_bet=bet("sugarbush")) == []
+
+
+def test_a_later_opening_day_allows_the_bet_from_that_day() -> None:
+    opens = nov_28(sugarbush={"season_open": "2026-12-01"})
+    assert errors_for(opens, best_bet=bet("sugarbush", "2026-12-01")) == []
+    assert errors_for(opens, best_bet=bet("sugarbush", "2026-11-30")) == [
+        "best_bet: Sugarbush opens 2026-12-01, after the best-bet day 2026-11-30"
+    ]
+
+
+@pytest.mark.parametrize(
+    "headline",
+    [
+        "3.5″ for Sugarbush today; rain Monday at all eight",
+        "1.2″ for Killington today, 3.5″ at Sugarbush; rain Monday",
+        "1″ for Killington, Pico and Stratton today; rain Monday",
+        "Wet snow for Sugarbush today; rain Monday at all eight",
+        "3.5″ today; rain Monday at all eight",  # no mountain of that snow is open
+        "Sugarbush today: 3.5″ up top",
+    ],
+)
+def test_headline_never_offers_a_closed_mountains_snow(headline: str) -> None:
+    (error,) = [e for e in errors_for(headline=headline) if e.startswith("headline: ")]
+    assert "closed" in error and "lead with the open mountains" in error
+
+
+@pytest.mark.parametrize(
+    "headline",
+    [
+        "1.2″ for Killington today; rain Monday at all eight",
+        "Little new snow at the open mountains; rain Monday at all eight",
+        "No new snow at the open mountains through Wednesday",
+        "Rain Monday at Sugarbush, Killington and Pico",  # a hazard, not an offer
+        "No new snow at Sugarbush Sunday; rain Monday at all eight",
+    ],
+)
+def test_headline_with_open_mountains_passes(headline: str) -> None:
+    assert errors_for(headline=headline) == []
+
+
+def test_headline_may_offer_snow_where_the_mountain_opens_or_is_unknown() -> None:
+    headline = "3.5″ for Sugarbush today; rain Monday at all eight"
+    assert errors_for(nov_28(sugarbush={"open_state": "unknown"}), headline=headline) == []
+    storm = "6″ for all eight today"
+    (error,) = [e for e in errors_for(headline=storm) if e.startswith("headline: ")]
+    assert "Pico, Sugarbush, Stratton, Loon, Cranmore" in error
+
+
+def test_the_open_mountains_names_the_open_ones() -> None:
+    assert errors_for(storm="Monday rains on the open mountains.") == []
+    errors = errors_for(storm="Sunday: freezing rain at the open mountains.")
+    assert [e.split(" Sun 29")[0] for e in errors] == [
+        "precip_type: Sunday River",
+        "precip_type: Sugarloaf",
+    ]
+    # With no open mountain known, the words name no resort.
+    data = json.loads((CORPUS / "call-9.json").read_text())
+    unknown = ReportDigest.model_validate(data["digest"])
+    draft = nov_28_draft(headline="No new snow at the open mountains")
+    assert rules(check(draft, unknown)) == ["headline"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Not open yet. Today: 3.5″ of wet snow up top.",
+        "It isn't open yet. Monday is rain.",
+        "Still closed. Monday is rain.",
+        "Opens December 11. Monday is rain.",
+        "Yet to open. Monday is rain.",
+        "Not open yet, rain Monday.",
+    ],
+)
+def test_a_closed_mountains_entry_says_so(text: str) -> None:
+    assert errors_for(mountains=nov_28_entries(sugarbush=text)) == []
+    assert errors_for(mountains=nov_28_entries(sugarbush="Monday is rain.")) == [
+        "mountains: Sugarbush is closed, but its entry does not say it is not open"
+    ]
+
+
+def test_an_entry_for_an_open_or_unknown_mountain_need_not_say_so() -> None:
+    text = "Monday is rain."
+    assert errors_for(mountains=nov_28_entries(killington=text)) == []
+    unknown = nov_28(sugarbush={"open_state": "unknown"})
+    assert errors_for(unknown, mountains=nov_28_entries(sugarbush=text)) == []
+
+
+@pytest.mark.parametrize("lead", ["Not open yet,", "Not yet open,", "No trails open,"])
+def test_not_open_does_not_deny_the_weather_after_it(lead: str) -> None:
+    (error,) = errors_for(mountains=nov_28_entries(sugarbush=f"{lead} snow Monday. Closed."))
+    assert error.startswith("precip_type: Sugarbush Mon 30")

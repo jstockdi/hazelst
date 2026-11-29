@@ -16,7 +16,8 @@ to the mountains named last in its sentence, else (inside `mountains[key]` and
 `best_bet.why`) to that entry's mountain. A mountain group names its members:
 "the Vermont summits" (or mountains, resorts, peaks, bases) is every Vermont
 mountain in the digest, likewise Maine and New Hampshire; "all eight" is every
-mountain; "the rest" is every mountain not yet named in that sentence. A snow
+mountain; "the open mountains" is every mountain whose `open_state` is open;
+"the rest" is every mountain not yet named in that sentence. A snow
 amount tied to a group must fit each member of the group.
 
 A phrase is tied to the days it names (weekday names, today, tonight,
@@ -99,7 +100,10 @@ COMPATIBLE: dict[PrecipType, frozenset[PrecipType]] = {
 
 # "little snow" denies snow; "a little snow" claims it.
 NEGATION = re.compile(
-    r"(?:\b(?:no|not|without|never|nor)\b|(?<!\ba )\blittle\b)(?:\W+\w+){0,3}\W*$", re.I
+    # "not open yet" and "no trails open" deny nothing about the weather.
+    r"(?:\b(?:no|not|without|never|nor)\b(?!\W+(?:\w+\W+)?open\b)|(?<!\ba )\blittle\b)"
+    r"(?:\W+\w+){0,3}\W*$",
+    re.I,
 )
 # "dry until afternoon", "dry through Thursday midday": a part of the day, not the day.
 DRY_PARTIAL = re.compile(r"^(?:\W+\w+){0,3}?\W+(?:until|till|before|through|ahead)\b", re.I)
@@ -158,6 +162,7 @@ GROUP_NOUN = (
     r"(?=(?:\s+four|\s+two)?\s+(?:summits?|mountains?|resorts?|peaks?|bases?|ski areas?)\b)"
 )
 ALL_MOUNTAINS = r"\ball eight\b"
+OPEN_MOUNTAINS = r"\bthe (?:\w+ )?open (?:mountains?|resorts?|ones)\b"
 REST = r"\bthe rest\b(?!\s+of\b(?!\s+(?:them|the\s+(?:mountains|resorts|summits|eight))\b))"
 # "through Monday", whole days only ("through Thursday midday" is part of a day).
 THROUGH_DAY = re.compile(
@@ -232,6 +237,7 @@ class _Names:
         self.name_re = re.compile(rf"\b(?:{name_alt})\b", re.I)
         groups = [f"(?P<{code}>\\b{word}(?:[’']s)?{GROUP_NOUN})" for code, word in STATE_GROUPS]
         groups += [f"(?P<all>{ALL_MOUNTAINS})", f"(?P<rest>{REST})"]
+        groups += [f"(?P<open>{OPEN_MOUNTAINS})"]
         self.mountain_re = re.compile(rf"(?P<name>\b(?:{name_alt})\b)|" + "|".join(groups), re.I)
 
     def resolve(
@@ -245,6 +251,8 @@ class _Names:
             return list(mountains), True
         if match.group("rest"):
             return [m for m in mountains if m not in named], True
+        if match.group("open"):
+            return [m for m in mountains if m.open_state == "open"], True
         code = next(c for c, _ in STATE_GROUPS if match.group(c))
         return [m for m in mountains if m.state == code], True
 
@@ -481,17 +489,70 @@ def _sections(draft: ReportDraft, digest: ReportDigest) -> Iterator[Clause]:
 # --- rules ------------------------------------------------------------------------
 
 
+def closed_mountains(
+    mountains: Iterable[DigestMountain], days: Iterable[date], digest: ReportDigest
+) -> list[DigestMountain]:
+    """The mountains known closed on every one of `days` (none given: the report date)."""
+    wanted = list(days) or [digest.date]
+    return [m for m in mountains if all(m.closed_on(d, digest.date) for d in wanted)]
+
+
+def closed_snow_errors(names: _Names, draft: ReportDraft, digest: ReportDigest) -> list[CheckError]:
+    """A headline phrase with a snow amount or a snow word is about no closed mountain; an
+    amount tied to no mountain must be an amount of one that is not closed."""
+    errors: list[CheckError] = []
+    for clause in _clauses(names, "headline", draft.headline, None, None):
+        amounts = [
+            m
+            for m in SNOW_AMOUNT.finditer(clause.text)
+            if not NOT_SNOW_AFTER.match(clause.text[m.end() :])
+            and any(_number(g) > 0 for g in m.groups() if g)
+        ]
+        if not amounts and not any(kind == "snow" for kind, _ in precip_words(clause.text)):
+            continue
+        if clause.mountains:
+            closed = closed_mountains(clause.mountains, clause.days, digest)
+            if closed:
+                errors.append(
+                    CheckError(
+                        "headline",
+                        f"offers snow at {', '.join(m.name for m in closed)}, which is closed;"
+                        " lead with the open mountains",
+                    )
+                )
+            continue
+        closed = closed_mountains(digest.mountains, clause.days, digest)
+        skiable = [m for m in digest.mountains if m not in closed]
+        for match in amounts:
+            bounds = [_number(g) for g in match.groups() if g]
+            if closed and not any(_fits(min(bounds), max(bounds), m) for m in skiable):
+                errors.append(
+                    CheckError(
+                        "headline",
+                        f"{match.group(0).strip()!r} is only a closed mountain's snow;"
+                        " lead with the open mountains",
+                    )
+                )
+    return errors
+
+
 def check_headline(draft: ReportDraft, digest: ReportDigest) -> list[CheckError]:
-    """At most 12 words, names a resort (or all / any / none of the eight), and names only
-    forecast days. Its amounts and precip words are checked with the rest of the prose."""
+    """At most 12 words, names a resort (or all / any / none of the eight, or the open
+    mountains when there are some), names only forecast days, and offers no closed
+    mountain's snow. Its amounts and precip words are checked with the rest of the prose."""
     headline = draft.headline
     errors: list[CheckError] = []
     words = len(headline.split())
     if words > HEADLINE_MAX_WORDS:
         errors.append(CheckError("headline", f"{words} words; at most {HEADLINE_MAX_WORDS}"))
-    named, rest = _Names(digest).names_in(headline)
-    if not named and not EVERY_MOUNTAIN.search(rest):
+    names = _Names(digest)
+    named, rest = names.names_in(headline)
+    open_ones = re.search(OPEN_MOUNTAINS, rest, re.I) and any(
+        m.open_state == "open" for m in digest.mountains
+    )
+    if not named and not EVERY_MOUNTAIN.search(rest) and not open_ones:
         errors.append(CheckError("headline", 'names no resort (name them, or say "all eight")'))
+    errors += closed_snow_errors(names, draft, digest)
     forecast_days = {d.strftime("%A").lower() for d in digest.days}
     for match in WEEKDAY.finditer(rest):
         if match.group(0).lower() not in forecast_days:
@@ -501,7 +562,17 @@ def check_headline(draft: ReportDraft, digest: ReportDigest) -> list[CheckError]
     return errors
 
 
+# How an entry says a mountain is closed: "not open yet", "isn't open", "has yet to open",
+# "closed", "opens December 11".
+CLOSED_WORDS = re.compile(
+    r"\bclosed\b|(?:\bnot|n[’']t)(?:\W+\w+){0,2}?\W+open(?:ed)?\b|\byet to open\b|\bopens\b"
+    r"|\bno (?:trails|lifts) (?:are )?open\b",
+    re.I,
+)
+
+
 def check_mountains(draft: ReportDraft, digest: ReportDigest) -> list[CheckError]:
+    """One entry per mountain, none empty; a mountain closed on the report date says so."""
     expected = [m.key for m in digest.mountains]
     errors = [
         CheckError("mountains", f"missing entry for {key}")
@@ -517,6 +588,11 @@ def check_mountains(draft: ReportDraft, digest: ReportDigest) -> list[CheckError
         CheckError("mountains", f"empty entry for {key}")
         for key, text in draft.mountains.items()
         if not text.strip()
+    ]
+    errors += [
+        CheckError("mountains", f"{m.name} is closed, but its entry does not say it is not open")
+        for m in closed_mountains(digest.mountains, [digest.date], digest)
+        if (text := draft.mountains.get(m.key, "")).strip() and not CLOSED_WORDS.search(text)
     ]
     return errors
 
@@ -811,7 +887,8 @@ def check_best_case(draft: ReportDraft, digest: ReportDigest) -> list[CheckError
 
 
 def check_best_bet(draft: ReportDraft, digest: ReportDigest) -> list[CheckError]:
-    """A best bet, when there is one, names an open mountain and a forecast day."""
+    """A best bet, when there is one, names a mountain not known closed that day and a
+    forecast day."""
     bet = draft.best_bet
     if bet is None:
         return []
@@ -821,11 +898,15 @@ def check_best_bet(draft: ReportDraft, digest: ReportDigest) -> list[CheckError]
         errors.append(CheckError("best_bet", f"unknown mountain {bet.mountain!r}"))
     if bet.day not in digest.days:
         errors.append(CheckError("best_bet", f"{bet.day} is not a forecast day in the digest"))
-    if mountain is not None and mountain.season_open is not None and mountain.season_open > bet.day:
+    if mountain is not None and mountain.closed_on(bet.day, digest.date):
+        opens = mountain.season_open
         errors.append(
             CheckError(
                 "best_bet",
-                f"{mountain.name} opens {mountain.season_open}, after the best-bet day {bet.day}",
+                f"{mountain.name} opens {opens}, after the best-bet day {bet.day}"
+                if opens is not None and opens > bet.day
+                else f"{mountain.name} is closed (its own report shows 0 trails open);"
+                " pick an open mountain or null",
             )
         )
     return errors

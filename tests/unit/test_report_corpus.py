@@ -89,7 +89,20 @@ def test_report_write_example_passes_on_its_digest() -> None:
     example = ReportDraft.model_validate_json(match.group(1))
     assert example.storm.startswith("A marginal setup: the snow line sits near 3,000 ft")
     digest = ReportDigest.model_validate(load(9)["digest"])
-    assert check(example, digest) == []
+    # That morning's open states (J42): Sugarbush, with the most snow, was closed.
+    trails = {"killington": 7, "sunday_river": 3, "sugarloaf": 4}
+    mountains = [
+        m.model_copy(
+            update={
+                "open_state": "open" if m.key in trails else "closed",
+                "trails_open": trails.get(m.key, 0),
+            }
+        )
+        for m in digest.mountains
+    ]
+    assert check(example, digest.model_copy(update={"mountains": mountains})) == []
+    assert example.best_bet is None
+    assert example.headline.startswith("1.2″ for Killington today")
     # Its Sugarbush doubt is the digest's: 3.5″ in a 0.0-3.6″ range, with NWS at 1.0″.
     assert "The models run from nothing to 3.6″ at Sugarbush and NWS Burlington has about 1″" in (
         example.storm

@@ -116,7 +116,7 @@ CREATE TABLE observation (                  -- one row per source per mountain p
   obs_date DATE, reported_at TEXT,          -- obs_date D = the 24 h ending the morning of D
   new_24h_in REAL, new_48h_in REAL, new_7d_in REAL,
   base_in REAL, season_in REAL,
-  trails_open INT, trails_total INT, lifts_open INT, lifts_hold INT,
+  trails_open INT, trails_total INT, lifts_open INT, lifts_hold INT, -- as of the first fetch of a report time; the open state reads `fetch` (J42)
   surface TEXT, raw JSON
 );
 CREATE TABLE snow_report (                  -- point reports: NWS PNS / LSR, GHCN-Daily stations

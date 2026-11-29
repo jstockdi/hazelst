@@ -453,6 +453,14 @@ Rules shared by every preset:
   but flagged `stale` in `observation.raw`, and `forecast-verify` ignores its
   new-snow fields. On 2026-11-26 Killington and Pico showed the same snow grid
   stamped 2026-11-15, so the two sites may share one snow record.
+- Open state (J42, `open_state.py`): trail counts are live while the snow stamp
+  stands still. Every Killington response from 2026-11-26 to 11-28 carries the
+  Nov 15 stamp; the count went from 3 to 7 of 155 on 2026-11-27 (SnoCountry
+  agrees), and `observation` kept only the first. Pico reads 0 of 58 in every
+  response. The state is read from the responses in `fetch` by fetch time,
+  72 h back; `observation` and scoring are unchanged. Lifts are not used: they
+  read 0 before opening hours. SnoCountry's trail count is empty, not 0, at a
+  closed resort, so it fills in only a missing count, and only as open.
 - Block detection: a 200 response that does not parse (for example Stratton's
   Imperva challenge page, kept as `stratton/report_blocked.html.gz`) counts as
   an adapter failure, not as zeros.

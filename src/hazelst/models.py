@@ -12,6 +12,7 @@ Confidence = Literal["high", "medium", "low"]
 PrecipType = Literal["snow", "ice", "rain", "mix", "dry"]
 Elevation = Literal["summit", "base"]
 StormType = Literal["clipper", "coastal", "inland_runner", "none"]
+OpenState = Literal["open", "closed", "unknown"]
 
 
 # Validation context for reading stored payloads: fields a newer release added
@@ -195,7 +196,9 @@ class MountainReport(_Model):
     summit_ft: int
     base_ft: int
     season_open: date | None
-    is_open: bool
+    is_open: bool  # not known closed on the report date
+    open_state: OpenState = "unknown"  # from the resort's own trail counts (open_state.py)
+    trails_open: int | None = None  # its newest trail count
     forecast: MountainForecast
     accumulation: Accumulation | None = None
     alerts: list[str] = []

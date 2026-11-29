@@ -33,6 +33,7 @@ from hazelst import (
     learn,
     method,
     narrative,
+    open_state,
     ratio,
     verify,
 )
@@ -782,6 +783,7 @@ def build_report(ctx: JobContext, kind: str) -> None:
             f"ECMWF 06Z was not available by 8:45 AM; this edition uses the"
             f" {ecmwf.issued_at:%HZ} run."
         )
+    open_states = open_state.load(ctx.conn, ctx.cfg.mountains, now)
     payload = build_payload(
         forecast,
         ctx.cfg.mountains,
@@ -795,6 +797,7 @@ def build_report(ctx: JobContext, kind: str) -> None:
             ctx.conn, ctx.cfg.mountains, ctx.for_date, ctx.cfg.timezone
         ),
         verification=verify.latest_summary(ctx.conn, ctx.for_date),
+        open_states=open_states,
     )
     try:
         page.snow_timeline(payload)  # the page must render before a narrative is paid for
@@ -838,6 +841,7 @@ def build_report(ctx: JobContext, kind: str) -> None:
             "corrected": {"mountains": sorted(corrections), "shown": sorted(passed)},
             "resort_ratio": {"mountains": sorted(ratio_forecasts), "shown": sorted(ratio_passed)},
             "fine": {"mountains": sorted(fine_days), "day1": day1_chosen},
+            "open_state": {key: found.state for key, found in open_states.items()},
         }
     )
     log_event(run_id=ctx.run_id, step=kind, edition=edition, version=version, status="published")
