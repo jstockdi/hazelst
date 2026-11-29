@@ -1,8 +1,8 @@
 """The finer models' day-1 candidates in the live forecast (J29, decisions row 30).
 
 forecast-method.md, "Snow amount" (finer models). Each ingest collects five
-finer models (`open_meteo.FINE_MODELS`); they compete for day 1 only, because
-HRRR and HRDPS end 18-48 h after their run:
+finer models (`open_meteo.FINE_MODELS`), scored for day 1 only, because HRRR
+and HRDPS end 18-48 h after their run:
 
 - **Candidates.** `<short>_ratio`: one finer model's day-1 summit snow water
   by temperature band times its own resolved `snow_ratio` (with the
@@ -14,8 +14,8 @@ HRRR and HRDPS end 18-48 h after their run:
   it covers at least 23 hours of day 1 (6 AM -> 6 AM).
 - **Stored.** `report-build` writes each candidate's 1d `forecast_window` row,
   so `forecast-verify` scores it beside `raw_mean` every day.
-- **Shown.** Where the method choice picked a finer-model candidate for a
-  mountain's day 1, day 1 takes its value and each window shifts by the same
+- **Shown.** Where the method choice uses a finer-model candidate for a
+  mountain's day 1 (`method.DAY1_METHODS`), day 1 takes its value and each window shifts by the same
   difference, so the days still sum to the windows; days 2-5 stay on the
   mountain's global method.
 - **Range** (J38). One model has no spread of its own, so the 1d range is the

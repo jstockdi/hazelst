@@ -1,4 +1,4 @@
-"""The `resort_ratio` forecast method: each model's snow water times a ratio fitted per resort.
+"""The resort-fitted method (`resort_ratio`): each model's snow water x a ratio per resort.
 
 forecast-method.md, "Snow amount"; data-model.md, "How the data compounds", step 4;
 decisions row 26.
@@ -120,7 +120,7 @@ class LeadDay:
     models: Mapping[str, DayWater]  # model id -> forecast; MEAN_MODEL = the models' mean
 
     def raw_models(self) -> dict[str, DayWater]:
-        """The global models (the finer models compete for day 1 separately)."""
+        """The global models (the finer models are day-1 candidates of their own)."""
         return {
             k: v for k, v in self.models.items() if k != MEAN_MODEL and not open_meteo.is_fine(k)
         }
@@ -445,7 +445,7 @@ class Ratios:
         return None if cell is None else cell.ratio
 
     def day_snow(self, day: LeadDay, dw: DayWater, model: str, split: bool) -> float | None:
-        """One model's resort-ratio snow for a lead day: its snow water by band x ratio."""
+        """One model's resort-fitted snow for a lead day: its snow water by band x ratio."""
         side = (UPSLOPE_YES if day.upslope else UPSLOPE_NO) if split else None
         total = 0.0
         for b, w in dw.water.items():
@@ -456,7 +456,7 @@ class Ratios:
         return total
 
     def mean_snow(self, day: LeadDay, split: bool = True) -> float | None:
-        """The mean over the models of their resort-ratio snow for one lead day."""
+        """The mean over the models of their resort-fitted snow for one lead day."""
         values = [self.day_snow(day, dw, m, split) for m, dw in day.raw_models().items()]
         present = [v for v in values if v is not None]
         return sum(present) / len(present) if present else None

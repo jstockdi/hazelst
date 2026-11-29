@@ -166,10 +166,10 @@ CREATE TABLE snow_ratio (                   -- migration 0006; rebuilt nightly b
   PRIMARY KEY (mountain, model, temp_band, upslope)
 );
 CREATE TABLE method_gate (                  -- migration 0007; rewritten by `method choose` and nightly by skill-learn (J28)
-  mountain TEXT, method TEXT,               -- method raw_mean | a forecast_window method (resort_ratio, corrected)
+  mountain TEXT, method TEXT,               -- method raw_mean | a forecast_window method (resort_ratio, corrected) | a finer-model candidate
   test_from DATE, test_to DATE,             -- the days scored: the held-out season, or the current season's live days
   n INT, mae_in REAL, raw_mean_mae_in REAL, -- n snow days; 1d MAE of the method and of raw_mean on the same days
-  chosen INT,                               -- 1 = the page's headline method (one per mountain); for corrected, shown beneath the headline
+  chosen INT,                               -- 1 = the page's headline method (one per mountain); for corrected, shown beneath the headline; for a finer-model candidate, day 1
   decided_at TEXT,
   PRIMARY KEY (mountain, method)
 );
@@ -257,7 +257,7 @@ CREATE INDEX snow_report_ending_at ON snow_report (ending_at);  -- migration 000
    `4-5d`. The same run refits `snow_ratio` (J27, `ratio.py`): resort-reported
    snow per inch of lead-day-1 forecast snow water (`snowfall_in / 7`) per
    mountain × model × summit temperature band × `nw_upslope` side, ratio of
-   sums over snow days, clamped to 4–25 (forecast-method.md, "Resort ratio"). The observation and tags are the ones `forecast-verify` scored
+   sums over snow days, clamped to 4–25 (forecast-method.md, "Resort-fitted"). The observation and tags are the ones `forecast-verify` scored
    (earliest edition's model-mean row); a day without a `verification` row
    (a backfilled day) takes `verify.observed`. Only snow days count (observed
    or forecast ≥ 0.5″). A run on date D learns from days up to D − 2.
@@ -270,7 +270,7 @@ CREATE INDEX snow_report_ending_at ON snow_report (ending_at);  -- migration 000
    `corrected` (beside the headline, never as it) only for a
    mountain where `method_gate` chose it (step 6). Both stay in the DB
    either way.
-5. **Resort ratio** (`ratio.py`) — when `snow_ratio` has cells,
+5. **Resort-fitted** (`ratio.py`) — when `snow_ratio` has cells,
    `report-build` adds a `resort_ratio` method: each model's hourly snow
    water times its resolved ratio, summed into windows and days like the
    mean (mean of the models in use, min–max range). Its days go to
@@ -291,8 +291,10 @@ CREATE INDEX snow_report_ending_at ON snow_report (ending_at);  -- migration 000
    one, the `ratio backtest` days), or on the current season's live
    verified snow days once a mountain has 20, and rewrite `method_gate`. A
    method is chosen when its 1d MAE is at least 0.05″ below `raw_mean`'s
-   and lowest (forecast-method.md, "Method choice"). A finer-model winner is
-   chosen for day 1 only, beside the global winner for days 2–5 (J29).
+   and lowest among the global candidates (forecast-method.md, "Method
+   choice"). A finer-model candidate is chosen for day 1 only at Loon
+   (`nbm_raw`) and Cranmore (`nbm_ratio`), by owner decision (J43); the others
+   keep their scores with `chosen` 0.
 7. **Knowledge** — `knowledge-review` (Monday 3:00 AM) sends `knowledge-propose`
    the `skill` cells with n ≥ 3 (and each cell's values at the previous call,
    read from that call's `agent_call.input`), the week's MISSes with tags and
