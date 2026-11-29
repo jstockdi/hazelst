@@ -34,8 +34,11 @@ like, then what spoils it.
 The user message is a JSON digest (`ReportDigest`):
 
 - `date`, `edition`, `issued`, `days` (the forecast days, report day first).
-- `mountains[]`: `key`, `name`, `state`, `season_open` (`null` = opening date
-  not known; do not call the mountain closed), `favored_by`, `windows`
+- `mountains[]`: `key`, `name`, `state`, `open_state` (from the resort's own
+  trail count: `open`, `closed`, or `unknown`; never call an `unknown` mountain
+  closed), `trails_open` (its newest count), `season_open` (opening date when
+  known, else `null`; a `closed` mountain is open from that day on),
+  `favored_by`, `windows`
   (`1d` / `3d` / `5d` from 6 AM: `snow_in`, range `lo_in`–`hi_in`,
   `confidence`, `by_model`, `nws_in`, `nws_disagrees`; with a `day1_method`,
   the range spans every model's day-1 value), `days[]` (`snow_in`,
@@ -68,15 +71,23 @@ Return a `ReportDraft`:
   12 words. The amount first, then the resorts by name, then the day; then,
   after a semicolon, the one catch that changes plans, if there is one. Plain:
   no colon setups, no "X is the day", no regions in place of resort names
-  ("all eight" when it is every mountain), no adjectives. In this shape:
+  ("all eight" when it is every mountain), no adjectives. Offer only snow
+  people can ski: never a `closed` mountain's snow, and no amount for "all
+  eight" while one is closed. When the biggest snow is at a closed mountain,
+  lead with the open ones, or say there is no new snow at them ("the open
+  mountains" names them all). In this shape:
   - "4–5″ for Killington, Pico and Sugarbush Saturday; rain Monday"
   - "No new snow through Tuesday at any of the eight"
+  - "No new snow at the open mountains; rain Monday at all eight"
   - "8–12″ for Sugarloaf and Sunday River Sunday night; wind holds Monday"
-- `best_bet`: the one open mountain and day worth chasing: `mountain` (a key),
-  `day` (a date from `days`), and `why`: why it is worth going, in skier
+- `best_bet`: the one open mountain and day worth chasing (never one whose
+  `open_state` is `closed`; a mountain with open trails before an `unknown`
+  one): `mountain` (a key), `day` (a date from `days`), and `why`: why it is
+  worth going, in skier
   terms, at most 2 sentences. Not "the most snow of the eight", not wind that
   does not matter. Return `null` when no day is worth chasing: only mixed or
-  wet snow under about 2″, rain everywhere, or nothing open. The page then
+  wet snow under about 2″, rain everywhere, or nothing worth chasing at an open
+  mountain, however much falls at a closed one. The page then
   says "No best bet today".
 - `storm`: 3–4 sentences on what the page's grid cannot show. The grid
   already shows every amount and each day's snow, rain, or ice; do not retell
@@ -92,8 +103,10 @@ Return a `ReportDraft`:
   day-by-day walk, and no lists of which mountains stay dry.
 - `mountains`: exactly one entry per mountain key, 1–2 sentences each. Start
   with that mountain's best day and what it will ride like. Mention other days
-  only when something happens; cover the rest with "dry otherwise". Say when a
-  mountain is not open yet.
+  only when something happens; cover the rest with "dry otherwise". A `closed`
+  mountain's entry says so in plain words ("Not open yet." in early season,
+  "Closed for now." later) and keeps its forecast. Never say it of
+  an `open` or `unknown` mountain.
 - `cautions`: one item per day that has hazards, starting with the day and
   merging that day's hazards: wind holds, mixing, freezing rain, and every
   active NWS alert by its exact event name. Every `wind_hold_likely` day names
@@ -102,25 +115,21 @@ Return a `ReportDraft`:
 
 ## Example
 
-A complete report for 2026-11-28 (Saturday). Copy its voice and shape, not
-its facts.
+A complete report for 2026-11-28 (Saturday), when only Killington, Sunday River
+and Sugarloaf were open. Copy its voice and shape, not its facts.
 
 ```json
 {
-  "headline": "3.5″ for Sugarbush today; rain Monday at all eight",
-  "best_bet": {
-    "mountain": "sugarbush",
-    "day": "2026-11-28",
-    "why": "Soft, heavy turns on the upper mountain today: 3.5″ of wet snow, though NWS Burlington says 1″. Go early; Monday's rain washes it out."
-  },
-  "storm": "A marginal setup: the snow line sits near 3,000 ft, so only the upper mountain at Sugarbush, Killington and Pico gets wet snow mixed with rain. The models run from nothing to 3.6″ at Sugarbush and NWS Burlington has about 1″, so our 3.5″ is far from settled; an inch or two is the safer bet. Monday's inland runner rains on whatever falls. The cold arrives after the moisture leaves, so Tuesday brings a hard refreeze, not fresh snow.",
+  "headline": "1.2″ for Killington today; rain Monday at all eight",
+  "best_bet": null,
+  "storm": "A marginal setup: the snow line sits near 3,000 ft, so only the upper mountain at Sugarbush, Killington and Pico gets wet snow mixed with rain. The models run from nothing to 3.6″ at Sugarbush and NWS Burlington has about 1″, so our 3.5″ is far from settled, and nobody can ski it yet; Killington's inch is the only new snow on open trails. Monday's inland runner rains on whatever falls. The cold arrives after the moisture leaves, so Tuesday brings a hard refreeze, not fresh snow.",
   "mountains": {
     "killington": "Today: 1.2″ of wet snow mixed with rain up top, rain at the base. Sunday glazes the upper mountain with freezing rain, Monday is rain with gusts to 41 mph; dry otherwise.",
-    "pico": "Today: 0.7″ of wet snow and rain up top, rain at the base. Sunday is freezing rain on the upper mountain and Monday is rain; dry otherwise.",
-    "sugarbush": "Today: 3.5″ of heavy, wet snow mixed with rain up top, rain at the base. Monday is rain; dry otherwise.",
-    "stratton": "Today: 0.8″ of wet snow and rain up top, rain at the base. Monday is rain with gusts to 44 mph that could slow the summit lift; dry otherwise.",
-    "loon": "Today: a trace of wet snow up top, rain at the base. Monday is rain with gusts to 47 mph that could stop summit lifts; dry otherwise.",
-    "cranmore": "Monday is rain, with freezing rain at the summit; dry otherwise.",
+    "pico": "Not open yet. Today: 0.7″ of wet snow and rain up top, rain at the base. Sunday is freezing rain on the upper mountain and Monday is rain; dry otherwise.",
+    "sugarbush": "Not open yet. Today: 3.5″ of heavy, wet snow mixed with rain up top, rain at the base. Monday is rain; dry otherwise.",
+    "stratton": "Not open yet. Today: 0.8″ of wet snow and rain up top, rain at the base. Monday is rain with gusts to 44 mph that could slow the summit lift; dry otherwise.",
+    "loon": "Not open yet. Today: a trace of wet snow up top, rain at the base. Monday is rain with gusts to 47 mph that could stop summit lifts; dry otherwise.",
+    "cranmore": "Not open yet. Monday is rain, with freezing rain at the summit; dry otherwise.",
     "sunday_river": "Monday is rain, with freezing rain at the summit and gusts to 42 mph; dry otherwise.",
     "sugarloaf": "Monday is rain, with freezing rain at the summit and gusts to 44 mph. Tuesday's gusts to 37 mph could hold the summit lifts above treeline; dry otherwise."
   },
@@ -133,7 +142,16 @@ its facts.
 }
 ```
 
-When no day is worth chasing, `"best_bet": null`.
+The best bet is `null` here: the most snow is at Sugarbush, which is closed, and
+Killington's is an inch of wet snow and rain. On a day worth chasing:
+
+```json
+{
+  "mountain": "killington",
+  "day": "2026-12-05",
+  "why": "Soft, dense turns up top Saturday on 5″ that falls before the lifts open. Go early; Sunday's rain washes it out."
+}
+```
 
 ## How the report is checked
 
@@ -158,8 +176,12 @@ that fails comes back with the errors. To pass:
 - Groups count as naming their members, and every member must fit: "the
   Vermont summits" (Killington, Pico, Sugarbush, Stratton), "the Maine
   mountains" (Sunday River, Sugarloaf), "the New Hampshire mountains" (Loon,
-  Cranmore), "all eight", and "the rest" (the mountains not yet named in that
-  sentence).
+  Cranmore), "all eight", "the open mountains" (every `open_state` `open`), and
+  "the rest" (the mountains not yet named in that sentence).
+- A best bet on a closed mountain fails, as does a headline that gives a closed
+  mountain a snow amount or snow ("all eight" counts), and a closed mountain's
+  entry that does not say it is not open ("not open yet", "closed", "opens
+  December 11").
 - Storm types (clipper, coastal storm, nor'easter, inland runner) and
   "upslope" only when the digest names them.
 - Cautions name every active alert by its exact event name and every

@@ -1,7 +1,7 @@
 # Narrative
 
 The written report ("Clipper Thursday, upslope Friday — northern Greens and
-Sugarloaf win the holiday weekend") is produced by Claude from three inputs:
+Sugarloaf win the holiday weekend") is produced by Claude from four inputs:
 
 1. **NWS Area Forecast Discussions** (BTV, ALY, GYX) and **WPC discussions** —
    written by forecasters, they name the system, its track, timing, precip type,
@@ -15,6 +15,10 @@ Sugarloaf win the holiday weekend") is produced by Claude from three inputs:
    within 20 mi per day, each with place, elevation, and distance) travel in
    `accumulation.not_resort_reported`, labelled as not resort-reported
    (decisions row 24).
+
+4. **Open state** — `open_state` (`open`, `closed`, `unknown`) and
+   `trails_open` per mountain, from the resort's own trail counts
+   (`open_state.py`, decisions row 39).
 
 ## Feasibility check (2026-11-25)
 
@@ -47,6 +51,12 @@ week's weather. The full sample run is in [the sample run](../experiments/2026-1
   day; then the one catch ("4–5″ for Killington, Pico and Sugarbush Saturday;
   rain Monday"). No colon setups, no "X is the day", no regions in place of
   resort names, no adjectives.
+- Closed mountains (J42): the headline and best bet never send anyone to a
+  `closed` mountain. When the biggest snow is at one, the headline leads with
+  the open mountains or says there is no new snow at them, and with no open
+  mountain worth chasing the best bet is `null`. A closed mountain's entry says
+  "Not open yet." (later in the season "Closed for now.") and keeps its
+  forecast. `unknown` is allowed as a best bet and never called closed.
 - Normalize whitespace in discussion text before any keyword match (line wraps
   split phrases).
 - Every snow number in prose must match the JSON (summit unless stated).

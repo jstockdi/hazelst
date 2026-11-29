@@ -28,6 +28,17 @@ def test_digest_takes_accumulation_fields_it_knows() -> None:
     assert acc.not_resort_reported == []
 
 
+def test_digest_carries_the_open_state_and_trail_count() -> None:
+    payload = sample_payload()
+    first = payload.mountains[0].model_copy(update={"open_state": "open", "trails_open": 7})
+    payload = payload.model_copy(update={"mountains": [first, *payload.mountains[1:]]})
+    built = digest.from_payload(payload)
+    assert [(m.open_state, m.trails_open) for m in built.mountains[:2]] == [
+        ("open", 7),
+        ("unknown", None),  # a payload stored before J42 has no open state
+    ]
+
+
 def _point(place: str, snow_in: float, elev_ft: int | None) -> ContextReport:
     return ContextReport(
         source="ghcn", place=place, snow_in=snow_in, elev_ft=elev_ft, distance_mi=4.0, hours=24

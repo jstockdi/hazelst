@@ -13,12 +13,13 @@ from hazelst.models import (
     ReportPayload,
     VerificationSummary,
 )
+from hazelst.open_state import MountainOpen, closed_on
 from hazelst.sources import discussions
 
 
-def is_open(mountain: Mountain, day: date) -> bool:
-    """Open unless a known opening day is still ahead (unknown counts as open)."""
-    return mountain.season_open is None or mountain.season_open <= day
+def is_open(mountain: Mountain, found: MountainOpen, day: date) -> bool:
+    """Open on the report date unless known closed (unknown counts as open)."""
+    return not closed_on(found.state, mountain.season_open, day, day)
 
 
 def build_payload(
@@ -33,9 +34,11 @@ def build_payload(
     sources_unavailable: Sequence[str] = (),
     notes: Sequence[str] = (),
     verification: VerificationSummary | None = None,
+    open_states: Mapping[str, MountainOpen] | None = None,
 ) -> ReportPayload:
     alerts = alerts or {}
     accumulation = accumulation or {}
+    open_now = {m.key: (open_states or {}).get(m.key, MountainOpen()) for m in mountains}
     reports = [
         MountainReport(
             key=m.key,
@@ -44,7 +47,9 @@ def build_payload(
             summit_ft=m.summit_ft,
             base_ft=m.base_ft,
             season_open=m.season_open,
-            is_open=is_open(m, forecast.date),
+            is_open=is_open(m, open_now[m.key], forecast.date),
+            open_state=open_now[m.key].state,
+            trails_open=open_now[m.key].trails_open,
             forecast=forecast.mountain(m.key),
             accumulation=accumulation.get(m.key),
             alerts=sorted(set(alerts.get(m.key, []))),

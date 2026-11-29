@@ -188,8 +188,16 @@ Verified by the J01 spike ([spikes/agent_sdk/](../../spikes/agent_sdk/README.md)
   mountain/day matches that day's type at the elevation the phrase names
   (`precip_type` at the summit, `base_precip_type` at the base); freezing rain
   also matches where `freezing_rain_at` has it.
-- A best bet, when there is one, names an open mountain (`season_open` ≤ day)
-  and a day in the window. `null` means no day is worth chasing.
+- A best bet, when there is one, names a mountain not known closed that day
+  (`open_state`, or a later `season_open`; `unknown` passes) and a day in the
+  window. `null` means no day is worth chasing.
+- The headline offers no closed mountain's snow (J42): no phrase with a snow
+  amount above 0 or a snow word is about a mountain closed on its days, named or
+  in a group ("6″ for all eight"), and an amount tied to no mountain fits some
+  mountain that is not closed. Denials and hazards pass ("No new snow at
+  Sugarbush", "rain Monday at all eight").
+- The entry of a mountain closed on the report date says so ("not open yet",
+  "isn't open", "closed", "yet to open", "opens December 11").
 - A storm type is named only if `storm_type` or a discussion names it.
 - Cautions mention every active alert and every `wind_hold_likely` day.
 - No "X is the day" anywhere (`voice`).
@@ -266,7 +274,14 @@ How `report_check.py` reads the prose (so a draft can be written to pass):
   support the claim; a claim about no mountain must hold at one of them.
 - Storm words: clipper; coastal low / storm, nor'easter; inland runner,
   cutter; and "upslope" (needs a `nw_upslope` tag or a discussion).
-- A `null` `season_open` counts as open (date not known).
+- "The open mountains" (or resorts, ones; "the three open mountains") names
+  every mountain whose `open_state` is `open`, and lets a headline name no
+  resort when there is one.
+- "Not open yet" and "no trails open" deny nothing about the weather after them.
+- An `unknown` open state with a `null` `season_open` counts as open. Not
+  checked, for lack of a reliable reading: whether the storm or a caution treats
+  a closed mountain as skiable, and "not open" in an open mountain's entry (its
+  lifts may be held).
 
 The 2026-11-25 sample run would have failed the precip-type rule three times
 ([sample run](../experiments/2026-11-25-sample-run.md), finding 8) — the class

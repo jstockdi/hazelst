@@ -15,7 +15,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from hazelst.models import Accumulation, Elevation, PrecipType, ReportPayload
+from hazelst.models import Accumulation, Elevation, OpenState, PrecipType, ReportPayload
+from hazelst.open_state import closed_on
 
 WindowKey = Literal["1d", "3d", "5d"]
 StormType = Literal["clipper", "coastal", "inland_runner", "none"]
@@ -101,6 +102,8 @@ class DigestMountain(_Model):
     summit_ft: int
     base_ft: int
     season_open: dt.date | None = None
+    open_state: OpenState = "unknown"  # from the resort's own trail counts
+    trails_open: int | None = None
     favored_by: list[str] = Field(default_factory=list)
     windows: dict[WindowKey, DigestWindow]
     forecast_method: Literal["raw_mean", "resort_ratio"] = "raw_mean"
@@ -112,6 +115,10 @@ class DigestMountain(_Model):
 
     def day(self, when: dt.date) -> DigestDay | None:
         return next((d for d in self.days if d.date == when), None)
+
+    def closed_on(self, when: dt.date, report_date: dt.date) -> bool:
+        """Known closed on `when` (an unknown open state is not closed)."""
+        return closed_on(self.open_state, self.season_open, when, report_date)
 
 
 class DigestDiscussion(_Model):
@@ -196,6 +203,8 @@ def from_payload(
             summit_ft=m.summit_ft,
             base_ft=m.base_ft,
             season_open=m.season_open,
+            open_state=m.open_state,
+            trails_open=m.trails_open,
             windows={
                 key: DigestWindow(
                     snow_in=w.snow_in,

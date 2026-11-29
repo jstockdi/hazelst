@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gzip
 import json
 from datetime import UTC, date, datetime
 from pathlib import Path
@@ -103,6 +104,39 @@ def test_build_publishes_a_checked_narrative(
     assert {d.office for d in digest.discussions} == {"BTV", "ALY", "GYX"}
     stratton = digest.mountain("stratton")
     assert stratton is not None and "Wind Advisory" in [a.event for a in stratton.alerts]
+
+
+def test_build_passes_the_open_states_to_the_writer(
+    cfg: config.Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Killington's stored report shows 3 open trails; no other mountain has a report."""
+    body = gzip.decompress((FIXTURES / "resorts" / "killington" / "report.html.gz").read_bytes())
+    conn = db.connect(cfg.settings.db_path)
+    with db.transaction(conn):
+        base.store_fetch(
+            conn,
+            None,
+            base.Fetched(
+                source="resort",
+                url="https://example.test/",
+                params={},
+                http_status=200,
+                fetched_at="2026-11-26T11:50:00+00:00",
+                ms=1,
+                body=body,
+                meta={"mountain": "killington", "preset": "dor_html", "params": {}},
+            ),
+        )
+    backend = use_stub(monkeypatch, {"report-write": passing_draft})
+    summary = jobs.run_job(cfg, "report-build", DAY)
+    states = {
+        m.key: (m.open_state, m.trails_open) for m in request_digest(backend.requests[0]).mountains
+    }
+    assert states.pop("killington") == ("open", 3)
+    assert set(states.values()) == {("unknown", None)}
+    assert summary["open_state"]["killington"] == "open"
+    payload = json.loads(conn.execute("SELECT payload FROM report").fetchone()[0])
+    assert {m["key"]: m["is_open"] for m in payload["mountains"]}["pico"] is True
 
 
 def test_revise_fixes_a_failed_check(cfg: config.Config, monkeypatch: pytest.MonkeyPatch) -> None:
