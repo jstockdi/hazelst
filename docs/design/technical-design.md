@@ -260,8 +260,9 @@ Summarized from [agent-runs.md](agent-runs.md):
 - `HEALTHCHECK` calls `/health` with the bundled Python (no curl in the image).
 - Limits: 1 CPU, 512 MB.
 - The sidecar (`hazelst-signal`): `python:3.13-slim` plus the signal-cli binary,
-  user `65533:65533`, the same read-only and capability rules, 1 CPU, 512 MB. Its
-  `/tmp` tmpfs allows execution because signal-cli loads libsignal from there.
+  user `65533:65533`, the same read-only and capability rules, 1 CPU, 1 GB. Its
+  `/tmp` tmpfs (512 MB, counted as memory) allows execution: signal-cli unpacks
+  its 194 MB libsignal library there and loads it.
 
 ## 13. Observability
 

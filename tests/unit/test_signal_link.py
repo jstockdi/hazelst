@@ -23,13 +23,15 @@ if [ $n -ge LINK_AT ]; then echo linked; else echo expired; fi
 
 
 def run(
-    tmp_path: Path, *, link_at: int, group: str = "found", minutes: str = "1"
+    tmp_path: Path, *, link_at: int, group: str = "found", minutes: str = "1", uri: bool = True
 ) -> subprocess.CompletedProcess[str]:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     temp = tmp_path / "tmp"
     temp.mkdir()
     ssh = FAKE_SSH.replace("CODE", CODE).replace("LINK_AT", str(link_at)).replace("GROUP", group)
+    if not uri:
+        ssh = ssh.replace('echo "uri', ': "')
     scripts = {
         "ssh": ssh,
         # Records the code it was given (by stdin, never in its arguments).
@@ -67,6 +69,13 @@ def test_a_fresh_code_replaces_an_expired_one_and_nothing_is_left(tmp_path: Path
     assert "linked: yes; group: found" in result.stdout
     assert "secret" not in result.stdout + result.stderr
     assert list((tmp_path / "tmp").iterdir()) == []
+
+
+def test_a_link_that_gives_no_code_opens_nothing_and_says_so(tmp_path: Path) -> None:
+    result = run(tmp_path, link_at=99, minutes="0.01", uri=False)
+    assert result.returncode == 1
+    assert "gave no code" in result.stdout
+    assert not (tmp_path / "opened").exists()
 
 
 def test_it_stops_at_the_time_limit_with_the_code_removed(tmp_path: Path) -> None:

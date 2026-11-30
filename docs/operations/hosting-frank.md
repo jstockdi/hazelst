@@ -89,7 +89,7 @@ services:
     volumes: ["signal-store:/store:rw"]
     user: "65533:65533"
     read_only: true
-    tmpfs: ["/tmp:exec,mode=1777,size=128m"]   # signal-cli loads libsignal from /tmp
+    tmpfs: ["/tmp:exec,mode=1777,size=512m"]   # signal-cli unpacks libsignal (194 MB) into /tmp
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
 ```

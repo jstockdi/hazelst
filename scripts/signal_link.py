@@ -26,6 +26,11 @@ import time
 from pathlib import Path
 
 SIDECAR = ("docker", "exec", "-i", "hazelst-signal", "python", "/app/shim.py")
+WAITS = {
+    "expired": "the code expired; getting a fresh one",
+    "no-code": "signal-cli in the sidecar gave no code; trying again",
+    "unreachable": "frank or the sidecar does not answer; trying again",
+}
 PAGE = """<!doctype html><meta charset="utf-8"><title>Hazel St link</title>
 <body style="font:16px system-ui;text-align:center;margin-top:8vh">
 <p>Signal &gt; Settings &gt; Linked devices &gt; +</p>
@@ -63,7 +68,8 @@ def draw(uri: str, folder: Path) -> None:
 
 
 def link_once(host: str, folder: Path, deadline: float, opened: bool) -> tuple[str, bool]:
-    """One code: (`linked` | `already-linked` | `expired` | `busy` | `unreachable`, opened)."""
+    """One code: (`linked` | `already-linked` | `expired` | `no-code` | `busy` |
+    `unreachable`, opened)."""
     proc = subprocess.Popen(
         [*ssh(host), *SIDECAR, "link"],
         stdin=subprocess.PIPE,
@@ -71,13 +77,14 @@ def link_once(host: str, folder: Path, deadline: float, opened: bool) -> tuple[s
         stderr=subprocess.DEVNULL,
         text=True,
     )
-    result = "unreachable"
+    result, drawn = "unreachable", False
     try:
         assert proc.stdout is not None
         for line in proc.stdout:
             word, _, rest = line.strip().partition(" ")
             if word == "uri":
                 draw(rest, folder)
+                drawn = True
                 if not opened:
                     subprocess.run(["open", str(folder / "index.html")], check=False)
                     opened = True
@@ -92,7 +99,7 @@ def link_once(host: str, folder: Path, deadline: float, opened: bool) -> tuple[s
         proc.stdin.close()  # ends the link in the sidecar if it is still waiting
         proc.terminate()
         proc.wait()
-    return result, opened
+    return ("no-code" if result == "expired" and not drawn else result), opened
 
 
 def wait_for_group(host: str, seconds: float) -> dict[str, object]:
@@ -139,8 +146,9 @@ def main() -> int:
             result, opened = link_once(args.host, folder, deadline, opened)
             if result in {"linked", "already-linked"}:
                 break
-            say(result if result != "expired" else "the code expired; getting a fresh one")
-            time.sleep(2 if result == "expired" else 15)
+            say(WAITS.get(result, result))
+            pause = 2.0 if result == "expired" else 15.0
+            time.sleep(min(pause, max(0.0, deadline - time.monotonic())))
     finally:
         shutil.rmtree(folder, ignore_errors=True)
     if result not in {"linked", "already-linked"}:
