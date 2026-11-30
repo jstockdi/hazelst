@@ -68,6 +68,7 @@ METHOD_LABELS: dict[str, str] = {
     "aifs_ratio": "AIFS ratio",
     "fine_ratio": "fine-model ratio",
     "nbm_raw": "NBM snowfall",
+    "six_mean": "six-model average",
 }
 
 

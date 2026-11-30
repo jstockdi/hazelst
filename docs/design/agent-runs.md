@@ -313,8 +313,8 @@ check rejects a draft that reads correctly.
 - **Numbers improve automatically** through `skill` (bias and weights) and
   `snow_ratio`, behind the held-out method gate (`method_gate`: at least
   0.05″ lower 1d MAE than the raw mean on the last complete season, or on
-  20 live snow days; forecast-method.md, "Method choice"). A finer model's
-  place on day 1 is an owner decision (decisions row 40).
+  20 live snow days; forecast-method.md, "Method choice"). The candidate
+  that sets day 1 is an owner decision (decisions row 41).
 - **Words and thresholds improve with approval**: `knowledge-propose` proposes,
   the owner reviews with `hazelst knowledge list` and accepts or rejects with
   `hazelst knowledge accept|reject <id>` and `hazelst config accept|reject <id>`

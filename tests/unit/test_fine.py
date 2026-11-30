@@ -8,6 +8,7 @@ and resort reports in `observation`.
 from __future__ import annotations
 
 import dataclasses
+import json
 import sqlite3
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -137,6 +138,12 @@ def test_backfill_edition_scores_fine_models_and_keeps_raw_mean_global(
     assert f.methods[HRRR] == pytest.approx(3.36)
     assert f.methods["hrrr_ratio"] == pytest.approx(2.4)  # 2024-25 fit (5:1), season left out
     assert f.methods["nbm_raw"] == pytest.approx(2.4)
+    # GFS's 2.4 (10:1 on 1.68 / 7), HRRR's and NBM's: NBM 2.4 in at 7:1 fitted to 2.4.
+    assert f.methods["six_mean"] == pytest.approx(2.4)
+    # A day stored or scored without the candidate keeps every other method.
+    plain = verify.backfill_forecasts(conn, date(2026, 1, 5), date(2026, 1, 5))
+    (g,) = plain[date(2026, 1, 5)]
+    assert "six_mean" not in g.methods and g.methods["raw_mean"] == f.methods["raw_mean"]
 
 
 # --- live day 1 ------------------------------------------------------------------------------
@@ -223,7 +230,8 @@ def test_apply_shifts_windows_by_the_day_1_difference() -> None:
     ratios = ratio.Ratios(r for m in (MEAN_MODEL, HRRR, NBM) for r in flat(m, 14.0))
     computed = fine.compute(forecast, rows, ratios, ratio.compute(forecast, rows, ratios))
     k = computed["killington"]
-    assert k.values == {"hrrr_ratio": 4.8, "fine_ratio": 4.8}  # 2.4 in / 7 x 14; NBM stale
+    # 2.4 in / 7 x 14; NBM stale
+    assert k.values == {"hrrr_ratio": 4.8, "fine_ratio": 4.8, "six_mean": 3.0}
     applied = fine.apply(forecast, computed, {"killington": "hrrr_ratio"})
     before, after = forecast.mountain("killington"), applied.mountain("killington")
     assert [d.snow_in for d in after.days] == [4.8, 1.2, 1.2, 1.2, 1.2]
@@ -400,3 +408,219 @@ def test_the_digest_and_the_day_1_cell_carry_the_range(
     assert w.by_model[HRRR] == 5.8
     cell = next(r for r in page.snow_timeline(payload).rows if r.key == "sugarbush").days[0]
     assert (cell.text, cell.sub) == ("4″", "0\N{EN DASH}6")
+
+
+# --- the six-model average (J45) ---------------------------------------------------------------
+
+HRDPS = "gem_hrdps_continental"
+IFS9 = "ecmwf_ifs"
+# Killington, flat ratios of 14 (2 x Open-Meteo's 7:1): per-hour snowfall -> day-1 inches.
+SIX_HOURLY = {
+    "gfs_global": 0.025,  # 1.2
+    "ecmwf_ifs025": 0.05,  # 2.4
+    "gem_global": 0.0125,  # 0.6
+    HRRR: 0.1,  # 4.8
+    HRDPS: 0.125,  # 6.0
+    NBM: 0.0625,  # 3.0
+}
+SIX_DAY1 = {
+    "gfs_global": 1.2, "ecmwf_ifs025": 2.4, "gem_global": 0.6, HRRR: 4.8, HRDPS: 6.0, NBM: 3.0,
+}  # fmt: skip
+OUTSIDE = {IFS9: 0.2, AIFS: 0.0}  # 9.6 and 0.0: outside the six models' range on both sides
+
+
+def six_rows(
+    *, stale: tuple[str, ...] = (), hours: dict[str, int] | None = None, skip: tuple[str, ...] = ()
+) -> list[open_meteo.HourlyRow]:
+    rows = []
+    for model, value in {**SIX_HOURLY, **OUTSIDE}.items():
+        if model in skip:
+            continue
+        age = 20 if model in stale else 4
+        series = td.hourly(model, snowfall_in=value, issued=td.AS_OF - timedelta(hours=age))
+        n = (hours or {}).get(model, len(series) if model in open_meteo.MODELS else 30)
+        rows += series[:n]
+    return rows
+
+
+def six_ratios(*, thin: tuple[str, ...] = ()) -> ratio.Ratios:
+    cells = []
+    for model in (MEAN_MODEL, *open_meteo.FINE_MODELS):
+        cells += [dataclasses.replace(r, n=3) if model in thin else r for r in flat(model, 14.0)]
+    return ratio.Ratios(cells)
+
+
+def six_run(
+    rows: list[open_meteo.HourlyRow], ratios: ratio.Ratios
+) -> tuple[MountainForecast, MountainForecast, fine.FineDay]:
+    """(Killington on `resort_ratio`, with the six-model day 1, its candidates)."""
+    raw = td.run(rows)
+    by_ratio = ratio.compute(raw, rows, ratios)
+    computed = fine.compute(raw, rows, ratios, by_ratio)
+    before = ratio.apply(raw, by_ratio, ["killington"])
+    after = fine.apply(before, computed, {"killington": "six_mean"})
+    return before.mountain("killington"), after.mountain("killington"), computed["killington"]
+
+
+def test_six_mean_averages_the_six_models_equally() -> None:
+    before, after, fd = six_run(six_rows(), six_ratios())
+    assert fd.spread == SIX_DAY1
+    assert fd.values["six_mean"] == 3.0  # 18.0 / 6; ECMWF 9 km and AIFS are not in it
+    assert before.days[0].snow_in == 1.4
+    assert after.day1_method == "six_mean" and after.method == "resort_ratio"
+    assert after.days[0].snow_in == after.windows["1d"].snow_in == 3.0
+    # Range and confidence from the same six: 9 km (9.6) and AIFS (0.0) do not widen it.
+    assert after.windows["1d"].range == after.days[0].range == (0.6, 6.0)
+    assert after.windows["1d"].confidence == "medium"
+    assert after.windows["1d"].by_model == SIX_DAY1
+    # Days 2-5 stay on the global method, and the windows shift by the day-1 difference.
+    assert [d.snow_in for d in after.days[1:]] == [d.snow_in for d in before.days[1:]]
+    for key in ("1d", "3d", "5d"):
+        shift = after.windows[key].snow_in - before.windows[key].snow_in
+        assert shift == pytest.approx(1.6)
+    assert sum(d.snow_in for d in after.days[:3]) == pytest.approx(
+        after.windows["3d"].snow_in, abs=0.15
+    )
+    # A global model keeps its own later days, a finer model takes the mean's 2 x 1.4.
+    assert after.windows["3d"].range == (1.8, 8.8)
+    assert after.windows["3d"].confidence == "low"
+
+
+def test_the_drawers_day_1_holds_the_averaged_values() -> None:
+    before, after, _ = six_run(six_rows(), six_ratios())
+    day1 = after.days[0].by_model
+    assert {m: day1[m] for m in SIX_DAY1} == SIX_DAY1
+    assert sum(day1[m] for m in SIX_DAY1) / 6 == pytest.approx(after.days[0].snow_in, abs=0.05)
+    # ECMWF 9 km and AIFS keep their rows, in the same terms as the six.
+    assert set(day1) == set(before.days[0].by_model)
+    assert (day1[IFS9], day1[AIFS]) == (9.6, 0.0)
+    # Later days stay as Open-Meteo reports them.
+    assert [d.by_model for d in after.days[1:]] == [d.by_model for d in before.days[1:]]
+    assert before.days[0].by_model[HRRR] == 2.4
+
+
+@pytest.mark.parametrize(
+    ("rows", "ratios", "out"),
+    [
+        (six_rows(skip=(HRDPS,)), six_ratios(), HRDPS),
+        (six_rows(stale=(HRRR,)), six_ratios(), HRRR),
+        (six_rows(hours={NBM: 20}), six_ratios(), NBM),  # does not cover day 1
+        (six_rows(), six_ratios(thin=(NBM,)), NBM),
+        (six_rows(stale=("gem_global",)), six_ratios(), "gem_global"),  # not in use
+    ],
+    ids=["missing", "stale", "short", "thin", "stale-global"],
+)
+def test_a_model_that_is_not_usable_is_left_out_of_the_average_and_the_range(
+    rows: list[open_meteo.HourlyRow], ratios: ratio.Ratios, out: str
+) -> None:
+    _, after, fd = six_run(rows, ratios)
+    rest = {m: v for m, v in SIX_DAY1.items() if m != out}
+    assert fd.spread == rest
+    assert after.days[0].snow_in == round(sum(rest.values()) / 5, 1)
+    assert after.windows["1d"].range == (min(rest.values()), max(rest.values()))
+    assert after.windows["1d"].by_model == rest
+    if out in after.days[0].by_model:  # its drawer row keeps a value in the same terms
+        assert after.days[0].by_model[out] == SIX_DAY1[out]
+
+
+def test_without_a_finer_model_day_1_is_the_global_method() -> None:
+    three = (HRRR, HRDPS, NBM)
+    for rows, ratios in (
+        (six_rows(skip=three), six_ratios()),  # ECMWF 9 km and AIFS only
+        (six_rows(stale=three), six_ratios()),
+        (six_rows(), six_ratios(thin=three)),
+    ):
+        before, after, fd = six_run(rows, ratios)
+        assert "six_mean" not in fd.values
+        assert after == before and after.day1_method is None
+    assert "six_mean" in ratio.thin_methods(six_ratios(thin=three), "killington")
+    assert "six_mean" not in ratio.thin_methods(six_ratios(thin=(HRRR, NBM)), "killington")
+    # No finer model at all: no candidates, and the forecast is unchanged.
+    rows = six_rows(skip=(*three, IFS9, AIFS))
+    raw = td.run(rows)
+    assert fine.compute(raw, rows, six_ratios(), ratio.compute(raw, rows, six_ratios())) == {}
+
+
+def test_day_1_is_resort_fitted_at_a_raw_mean_mountain() -> None:
+    rows = six_rows()
+    raw = td.run(rows)  # Pico's global method is the model mean
+    computed = fine.compute(raw, rows, six_ratios(), ratio.compute(raw, rows, six_ratios()))
+    after = fine.apply(raw, computed, {"killington": "six_mean"}).mountain("killington")
+    assert after.method == "raw_mean"
+    assert after.days[0].snow_in == 3.0
+    assert [d.snow_in for d in after.days[1:]] == [0.7] * 4
+    assert after.windows["1d"].range == (0.6, 6.0)
+
+
+def test_the_archives_six_model_average_holds_only_day_ahead_models() -> None:
+    def water(snow: float) -> DayWater:
+        return DayWater(snow, {"<=15": snow / 7})
+
+    models = {"gfs_global": 1.0, "gem_global": 3.0, HRRR: 2.0, HRDPS: 4.0, NBM: 5.0}
+    short_lead = {IFS9: 40.0, AIFS: 40.0}
+    day = LeadDay("loon", DAY0, False, {m: water(v) for m, v in {**models, **short_lead}.items()})
+    # No ECMWF 0.25 in the archive: the mean of the five that have it, x 2 for 14:1.
+    assert ratio.fine_values(day, six_ratios())["six_mean"] == pytest.approx(6.0)
+    thin = ratio.fine_values(day, six_ratios(thin=(NBM,)))
+    assert thin["six_mean"] == pytest.approx(5.0)
+    none = ratio.fine_values(day, six_ratios(thin=(HRRR, HRDPS, NBM)))
+    assert "six_mean" not in none
+    globals_only = LeadDay("loon", DAY0, False, {"gfs_global": water(1.0)})
+    assert "six_mean" not in ratio.fine_values(globals_only, six_ratios())
+
+
+def test_six_mean_is_stored_and_verified_and_older_rows_still_score(
+    built: config.Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    day = date(2026, 11, 27)
+    conn = db.connect(built.settings.db_path)
+    rows = [r for m in (MEAN_MODEL, *open_meteo.FINE_MODELS) for r in flat(m, 14.0)]
+    with db.transaction(conn):
+        ratio.store(conn, rows)
+        conn.executemany(
+            "INSERT INTO method_gate (mountain, method, n, chosen, decided_at)"
+            " VALUES (?, ?, 0, 1, 'x')",
+            [(m.key, name) for m in MOUNTAINS for name in ("resort_ratio", "six_mean")],
+        )
+    summary = jobs.run_job(built, "report-build", day, options={"force": True})
+    assert summary["fine"]["day1"] == {m.key: "six_mean" for m in MOUNTAINS}
+    payload = ReportPayload.model_validate_json(
+        conn.execute("SELECT payload FROM report ORDER BY version DESC LIMIT 1").fetchone()[0]
+    )
+    stored = dict(
+        conn.execute(
+            "SELECT mountain, json_object('v', snow_in, 'lo', lo_in, 'hi', hi_in, 'c', confidence)"
+            " FROM forecast_window WHERE run_id = ? AND method = 'six_mean'",
+            (summary["run_id"],),
+        )
+    )
+    for m in payload.mountains:
+        f, w = m.forecast, m.forecast.windows["1d"]
+        assert f.day1_method == "six_mean"
+        assert set(w.by_model) == {*open_meteo.MODELS, HRRR, HRDPS, NBM}
+        values = [v for v in w.by_model.values() if v is not None]
+        assert w.snow_in == f.days[0].snow_in == round(sum(values) / 6, 1)
+        assert w.range == f.days[0].range == (min(values), max(values))
+        assert {k: f.days[0].by_model[k] for k in w.by_model} == w.by_model
+        row = json.loads(stored[m.key])
+        assert (row["v"], (row["lo"], row["hi"]), row["c"]) == (w.snow_in, w.range, w.confidence)
+    assert "day 1: six-model average" in page.render_report(payload, recorded_narrative())
+    scored = {r.method for r in verify.verify_date(conn, MOUNTAINS, day)}
+    assert "six_mean" in scored
+
+    # An edition stored before J45: the same rows without the new candidate.
+    conn.execute("DELETE FROM forecast_window WHERE method = 'six_mean'")
+    before = {r.method for r in verify.verify_date(conn, MOUNTAINS, day)}
+    assert before == scored - {"six_mean"}
+    old = payload.model_copy(
+        update={
+            "mountains": [
+                m.model_copy(
+                    update={"forecast": m.forecast.model_copy(update={"day1_method": "nbm_raw"})}
+                )
+                for m in payload.mountains
+            ]
+        }
+    )
+    reread = ReportPayload.model_validate_json(old.model_dump_json())
+    assert "day 1: NBM snowfall" in page.render_report(reread, recorded_narrative())

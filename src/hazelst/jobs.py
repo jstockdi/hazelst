@@ -765,7 +765,9 @@ def build_report(ctx: JobContext, kind: str) -> None:
     ratio_passed = [m for m in choice.uses(ratio.METHOD) if m in ratio_forecasts]
     forecast = ratio.apply(corrected.apply(raw, corrections, passed), ratio_forecasts, ratio_passed)
     fine_days = fine.compute(raw, inputs.hourly, ratios, ratio_forecasts)
-    day1_chosen = {m: d for m, d in choice.day1.items() if m in fine_days}
+    day1_chosen = {
+        m: d for m, d in choice.day1.items() if m in fine_days and d in fine_days[m].values
+    }
     forecast = fine.apply(forecast, fine_days, day1_chosen)
     notes: list[str] = []
     ingested = datetime.fromisoformat(started[0])
@@ -982,9 +984,8 @@ def skill_learn(ctx: JobContext) -> None:
             "snow_ratio_mountains": sorted(
                 {r.mountain for r in ratios if r.mountain != ratio.ALL_MOUNTAINS}
             ),
-            "method_gate": {
-                r.mountain: r.method for r in gate if r.chosen and r.method not in method.BESIDE
-            },
+            "method_gate": {r.mountain: r.method for r in gate if r.role == method.HEADLINE},
+            "day1": method.DAY1_METHOD,
         }
     )
     log_event(

@@ -194,7 +194,9 @@ def test_fine_models_are_one_call_per_elevation() -> None:
 
 def test_ingest_forecast_stores_the_fine_models(tmp_path: Path) -> None:
     cfg = config.load({"HAZELST_DB": str(tmp_path / "h.db")})
-    summary = jobs.run_job(cfg, "ingest-forecast", client=replay_client(load_fixtures(FINE_DAY)))
+    summary = jobs.run_job(
+        cfg, "ingest-forecast", date(2026, 11, 27), client=replay_client(load_fixtures(FINE_DAY))
+    )
     assert summary["open_meteo"]["status"] == "ok"
     assert summary["open_meteo"]["fine_forecast_hourly"] > 0
     assert "fine_errors" not in summary["open_meteo"]

@@ -107,7 +107,7 @@ class DigestMountain(_Model):
     favored_by: list[str] = Field(default_factory=list)
     windows: dict[WindowKey, DigestWindow]
     forecast_method: Literal["raw_mean", "resort_ratio"] = "raw_mean"
-    day1_method: str | None = None  # a finer-model candidate behind day 1, when chosen
+    day1_method: str | None = None  # the candidate behind day 1, when one is used
     days: list[DigestDay]
     storm_type: StormType | None = None
     alerts: list[DigestAlert] = Field(default_factory=list)

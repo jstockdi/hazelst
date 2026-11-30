@@ -475,6 +475,10 @@ FINE_SHORT: dict[str, str] = {
 FINE_RATIO = "fine_ratio"  # the mean of the finer models, each times its own ratio
 NBM_MODEL = "ncep_nbm_conus"
 NBM_RAW = "nbm_raw"  # NBM's native snowfall, as is
+SIX_MEAN = "six_mean"  # the mean of the global models and SIX_FINE, each times its own ratio
+# The finer models in `six_mean`, beside the global models; each has an archive at the global
+# models' lead, so its score holds no short-lead data (decisions row 41).
+SIX_FINE: tuple[str, ...] = ("ncep_hrrr_conus", "gem_hrdps_continental", "ncep_nbm_conus")
 
 
 def fine_method(model: str) -> str:
@@ -486,8 +490,10 @@ FINE_METHODS: tuple[str, ...] = (
     *(fine_method(m) for m in open_meteo.FINE_MODELS),
     FINE_RATIO,
     NBM_RAW,
+    SIX_MEAN,
 )
 assert set(FINE_SHORT) == set(open_meteo.FINE_MODELS)
+assert set(SIX_FINE) <= set(open_meteo.FINE_MODELS)
 
 
 def fit_days(ratios: Ratios, mountain: str, model: str) -> int:
@@ -502,15 +508,29 @@ def thin_models(ratios: Ratios, mountain: str) -> list[str]:
 
 def thin_methods(ratios: Ratios, mountain: str) -> set[str]:
     """Day-1 methods left out of the method choice at a mountain: each thin model's
-    `<short>_ratio` (and `nbm_raw` with NBM's), and `fine_ratio` unless at least two
-    finer models have enough fit days (a mean of one model repeats that model)."""
-    thin = thin_models(ratios, mountain)
+    `<short>_ratio` (and `nbm_raw` with NBM's), `fine_ratio` unless at least two finer
+    models have enough fit days (a mean of one model repeats that model), and `six_mean`
+    unless one of its finer models has enough (else it repeats the global models)."""
+    thin = set(thin_models(ratios, mountain))
     out = {fine_method(m) for m in thin}
     if NBM_MODEL in thin:
         out.add(NBM_RAW)
     if len(open_meteo.FINE_MODELS) - len(thin) < 2:
         out.add(FINE_RATIO)
+    if thin.issuperset(SIX_FINE):
+        out.add(SIX_MEAN)
     return out
+
+
+def six_members(
+    global_values: Mapping[str, float], fine: Mapping[str, float], thin: Iterable[str]
+) -> dict[str, float]:
+    """The day-1 values `six_mean` averages: every global model's, then each of SIX_FINE's
+    that is not thin. Empty without a finer model (day 1 is then the global method's) or
+    without a global one."""
+    left_out = set(thin)
+    finer = {m: fine[m] for m in SIX_FINE if m in fine and m not in left_out}
+    return {**global_values, **finer} if global_values and finer else {}
 
 
 def fine_values(ld: LeadDay, ratios: Ratios) -> dict[str, float]:
@@ -519,7 +539,8 @@ def fine_values(ld: LeadDay, ratios: Ratios) -> dict[str, float]:
     `<short>_ratio` is the model's snow water by band times its own resolved
     ratio (with the upslope split, as `resort_ratio`); `fine_ratio` the mean of
     those over the models with at least 15 fit days at the mountain (all of
-    them when none has); `nbm_raw` NBM's native snowfall.
+    them when none has); `nbm_raw` NBM's native snowfall; `six_mean` the mean of
+    `six_members`, where the lead day holds the global models.
     """
     out: dict[str, float] = {}
     nbm = ld.models.get(NBM_MODEL)
@@ -537,6 +558,14 @@ def fine_values(ld: LeadDay, ratios: Ratios) -> dict[str, float]:
     members = [v for m, v in scaled.items() if m not in thin] or list(scaled.values())
     if members:
         out[FINE_RATIO] = sum(members) / len(members)
+    global_values = {
+        m: v
+        for m, dw in ld.raw_models().items()
+        if (v := ratios.day_snow(ld, dw, m, split=True)) is not None
+    }
+    six = six_members(global_values, scaled, thin)
+    if six:
+        out[SIX_MEAN] = sum(six.values()) / len(six)
     return out
 
 

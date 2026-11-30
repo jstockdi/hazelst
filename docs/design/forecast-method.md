@@ -108,9 +108,9 @@ rows 28–29; `method.py`), stored in `method_gate`, and read by `report-build`:
 
 - **Candidates**: `raw_mean` and each method `report-build` stores in
   `forecast_window` that the held-out test scores (`resort_ratio` and
-  `corrected`), plus the finer-model day-1 candidates (J29, below) whether or
-  not a report has stored them yet; a finer candidate with fewer than 15 fit
-  days at a mountain is left out there.
+  `corrected`), plus the day-1 candidates (J29 and J45, below) whether or not a
+  report has stored them yet; a day-1 candidate with fewer than 15 fit days at a
+  mountain is not scored there.
 - **Held-out season**: seasons run Nov 1 – Apr 30. The test season is the
   newest one that ended before the decision date; the fit uses every day
   through the Apr 30 before it. Scoring is `ratio backtest`'s: the same
@@ -119,26 +119,32 @@ rows 28–29; `method.py`), stored in `method_gate`, and read by `report-build`:
   2026-11-27 the test season is 2025-26, fitted through 2025-04-30.
 - **Live days**: once the current season has ≥ 20 live verified snow days
   at a mountain (1d `verification` rows of editions other than `backfill`;
-  a day counts when every candidate scored at the mountain this season has
-  a row and the report or a forecast is ≥ 0.5″; a day's error is the mean
-  over its editions), that mountain is decided on those days only.
+  a day counts when every global candidate scored at the mountain this season
+  has a row and the report or a forecast is ≥ 0.5″; a day's error is the mean
+  over its editions), that mountain is decided on those days only. A day-1
+  candidate is scored on the live days that have it, against `raw_mean` on the
+  same days, so a day stored before the candidate existed (or without one of its
+  models) still counts (J45).
 - **Rule**: a headline method is chosen when its 1d MAE is at least 0.05″
   below `raw_mean`'s and lowest among the headline candidates; a tie for
   lowest keeps `raw_mean`. `corrected` never becomes the headline (see
   [Corrected value](#corrected-value-learned)); its row is chosen when its
   MAE is at least 0.05″ below `raw_mean`'s. The rule runs over the global
-  candidates alone; a finer-model candidate is never chosen on its score.
-- **Day 1** (J43, decisions row 40): the mountain's global method, as for days
-  2–5, except at Loon (`nbm_raw`) and Cranmore (`nbm_ratio`), the only
-  mountains where a finer-model candidate sets day 1 (`method.DAY1_METHODS`;
-  both rows are chosen). A mountain there whose candidate has no score (thin)
-  uses its global method. Another candidate, or another mountain, is an owner
-  decision; every candidate keeps its row and its scores, with `chosen` 0.
-  `ifs9_ratio`, `aifs_ratio`, and `fine_ratio` (which contains them) are scored
-  on short-lead data and may not be set for any mountain.
+  candidates alone; a day-1 candidate is never chosen on its score.
+- **Day 1** (J45, decisions row 41): the six-model average (`six_mean`, below) at
+  all eight mountains (`method.DAY1_METHOD`); its row is chosen beside the global
+  method's, whatever it scores, with `n` 0 where it has no score (Sunday River on
+  2026-11-29: no finer model had 15 fit days there by 2025-04-30). It is an owner
+  judgment, not a held-out win: no method tested in J44 clearly beat resort-fitted
+  on MAE, and the six-model average ties it (1.457 vs 1.467; J44's 514 test days,
+  ECMWF 0.25° not in the archive) with fewer misses (60 vs 70), more false alarms
+  (19 vs 13), and a lower MAE on 6″+ days (4.82 vs 5.04). Another candidate is an
+  owner decision; every other candidate keeps its row and its scores, with
+  `chosen` 0. `ifs9_ratio`, `aifs_ratio`, and `fine_ratio` (which contains them)
+  are scored on short-lead data and may not be set for day 1.
 - **When**: `hazelst method choose [--date D] [--dry-run]` prints the
   table (column `role`: `headline` for the windows and days, `beneath` for
-  `corrected` under the headline, `day1` for a finer-model candidate; blank
+  `corrected` under the headline, `day1` for day 1's candidate; blank
   when not chosen) and writes `method_gate`; `skill-learn` re-runs the choice nightly
   after refitting `snow_ratio`. Without a `method_gate` row a mountain
   uses `raw_mean` and shows no corrected value.
@@ -147,7 +153,7 @@ rows 28–29; `method.py`), stored in `method_gate`, and read by `report-build`:
 
 The global models (13–25 km) leave `resort_ratio` about 25% low against
 resort reports (held-out 2025-26: bias 0.75). Five finer models are collected
-and scored for day 1 (decisions rows 30 and 40; data-sources.md, "Finer models (J29)"):
+and scored for day 1 (decisions rows 30 and 41; data-sources.md, "Finer models (J29)"):
 ECMWF IFS HRES 9 km (`ecmwf_ifs`), HRRR CONUS 3 km (`ncep_hrrr_conus`), HRDPS
 Continental 2.5 km (`gem_hrdps_continental`), NBM CONUS (`ncep_nbm_conus`,
 native snowfall), and AIFS (`ecmwf_aifs025_single`).
@@ -168,36 +174,47 @@ native snowfall), and AIFS (`ecmwf_aifs025_single`).
     one model's snow water by band × its own resolved ratio;
   - `fine_ratio`: the mean of those over the models with ≥ 15 fit days at the
     mountain (all of them when none has);
-  - `nbm_raw`: NBM's native snowfall, as is.
-  
+  - `nbm_raw`: NBM's native snowfall, as is;
+  - `six_mean`, the six-model average: the plain mean of the resort-fitted day-1
+    values of GFS, ECMWF 0.25°, and GEM (the global models in use) and HRRR,
+    HRDPS, and NBM, each counted once (`ratio.six_members`). One of HRRR, HRDPS,
+    and NBM that is stale, does not cover day 1, or has fewer than 15 fit days
+    at the mountain is left out; with none of the three there is no `six_mean`.
+    ECMWF 9 km and AIFS are not in it.
+
   A candidate whose model has fewer than 15 fit days at a mountain (its own
   all-band cell) is reported and left out of `method choose` for that
   mountain (`nbm_raw` with NBM; `fine_ratio` unless at least two finer
-  models have enough fit days, since a mean of one model repeats it).
+  models have enough fit days, since a mean of one model repeats it; `six_mean`
+  unless one of HRRR, HRDPS, and NBM has, though it stays set for day 1).
 - **Live**: a model counts when its run is at most 18 h old and it covers at
   least 23 hours of day 1. `report-build` stores each candidate as a 1d
   `forecast_window` row (method = the candidate name), and `forecast-verify`
-  scores it.
-- **Where it shows**: at Loon and Cranmore ([Method choice](#method-choice-j28)),
-  day 1 and the 1d window take the candidate's value, and the 3d and 5d windows
+  scores it. `six_mean` averages the values as printed (0.1″), so day 1 can be
+  checked against the drawer.
+- **Where it shows** (J45): at all eight mountains, day 1 and the 1d window take
+  `six_mean` ([Method choice](#method-choice-j28)), and the 3d and 5d windows
   shift by the same difference, so the chart and the table still agree. Days
   2–5 stay on the mountain's global method (HRRR and HRDPS end 18–48 h after
-  their run). The day-1 cell's `title` names the day-1 method ("day 1: NBM
-  snowfall").
-- **Range** (J38, decisions row 36): one model has no spread of its own, so the
-  1d range is the min–max of every day-1 value at the mountain, never of the
-  chosen model alone: each used global model's `resort_ratio` value (its raw
-  value before any ratio is fitted), each finer model's `<short>_ratio` value
-  where it has ≥ 15 fit days, and the value shown. Confidence is that range's,
-  with the thresholds above. `windows.1d.by_model` holds the same values. The
-  3d and 5d ranges are the min–max of those models' window totals: a global
-  model's day-1 value plus its own later days, a finer model's (day 1 only)
-  plus the mean's later days. Each candidate's stored 1d `forecast_window` row
-  carries the same spread. On 2026-11-28 2:40 PM Sugarbush's `ifs9_ratio` 4.0″
-  was published as 4.0–4.0, high; its day-1 values run from AIFS 0.0 to HRRR
-  5.8, so it is 0.0–5.8, medium, and 3d and 5d are 0.1–5.9, medium. Since J43
-  Sugarbush and Sugarloaf use `resort_ratio` for day 1, so their range is the
-  three global models' alone.
+  their run). With none of HRRR, HRDPS, and NBM usable at a mountain, day 1 is
+  its global method's too (`day1_method` null). The day-1 cell's `title` names
+  the day-1 method ("day 1: six-model average"). Pico's global method is the
+  model mean, and its day 1 is the average of resort-fitted values like the
+  others'.
+- **Range** (J45, decisions row 41): the 1d range is the min–max of the values
+  `six_mean` averages, and confidence is that range's, with the thresholds above.
+  ECMWF 9 km and AIFS do not widen it. `windows.1d.by_model` holds the same
+  values. The 3d and 5d ranges are the min–max of those models' window totals: a
+  global model's day-1 value plus its own later days, HRRR's, HRDPS's, and NBM's
+  (day 1 only) plus the mean's later days. Any other candidate's stored 1d
+  `forecast_window` row carries the same spread with its own value added. On
+  2026-11-28 2:40 PM Sugarbush's `ifs9_ratio` 4.0″ was published as 4.0–4.0,
+  high; its six-model day 1 is 2.5″, 0.6–5.5, medium (decisions rows 36 and 41).
+- **Drawer** (J45): where `day1_method` is set, day 1's `days[].by_model` holds
+  each model's resort-fitted day-1 value, so the six are the values averaged.
+  ECMWF 9 km and AIFS, and a model left out as stale or thin, keep their rows
+  with their own resort-fitted value, outside the average and the range. Days
+  2–5 stay as Open-Meteo reports them.
 - **Backtest**: `ratio backtest` prints every candidate beside the global
   methods on the same days, the fit days per finer model and mountain, and
   the thin candidates. A test day without a candidate's value scores the raw
@@ -205,7 +222,13 @@ native snowfall), and AIFS (`ecmwf_aifs025_single`).
   at the global models' lead (Previous Runs `previous_day1`, 24–48 h); ECMWF
   9 km and AIFS are the Historical Forecast's stitched short-lead output, so
   the backtest favors `ifs9_ratio` and `aifs_ratio` by lead time (decisions
-  rows 30, 35, and 40).
+  rows 30, 35, and 40). `six_mean` is scored at the global models' lead over the
+  models that have it: Previous Runs holds no ECMWF 0.25° snowfall at lead, so
+  the archive's average is GFS, GEM, HRRR, HRDPS, and NBM (fewer before an
+  archive starts), and only the live one has all six. The finer three are
+  therefore 3/5 of the archive's average and 1/2 of the live one; J44's 1.457,
+  60, 19, and 4.82 weigh the two groups equally, and its mean of the five, which
+  is what this backtest scores, had 1.457, 58, 20, and 4.78.
 
 ## Corrected value (learned)
 
@@ -317,6 +340,7 @@ so the ranking and the narrative agree.
   "key": "killington",
   "forecast": {
     "method": "raw_mean",
+    "day1_method": "six_mean",
     "windows": {
       "1d": { "snow_in": 4, "range": [3, 6], "confidence": "high", "nws_in": 5, "nws_disagrees": false,
               "by_model": { "gfs_global": 3, "ecmwf_ifs025": 4, "gem_global": 6 } },
@@ -346,7 +370,9 @@ so the ranking and the narrative agree.
 
 `days[].by_model` (J35) is each model's summit snowfall for the day as
 Open-Meteo reports it, before any ratio: the global models and the finer
-models, each only where its run covers at least 23 hours of the day. It feeds
+models, each only where its run covers at least 23 hours of the day. Where
+`day1_method` is set, day 1's holds each model's resort-fitted value instead
+(J45). It feeds
 the page's model drawer; the mean, the windows,
 and the digest do not read it. Payloads stored before J35 have `{}`.
 

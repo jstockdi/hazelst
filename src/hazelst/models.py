@@ -67,7 +67,8 @@ class ForecastDay(_Model):
     freezing_rain_at: list[Elevation] = []
     # Each model's summit snowfall for the day as Open-Meteo reports it (global
     # and finer models, before any ratio), where the run covers >= 23 hours of
-    # the day; the page's model drawer (J35). Empty on payloads stored before J35.
+    # the day; the page's model drawer (J35). Day 1's is each model times its ratio
+    # where `day1_method` is set (J45). Empty on payloads stored before J35.
     by_model: dict[str, float] = {}
     # The min-max of the models behind `snow_in` (same method, same models), for the
     # page's in-cell range; day 1's is the 1d window's. None on payloads stored before J38.
@@ -84,7 +85,7 @@ class MountainForecast(_Model):
     storm_type: StormType
     # The method behind snow_in, range, by_model, and the days' snow (`method_gate`, method.py).
     method: ForecastMethod = "raw_mean"
-    # A finer-model candidate behind day 1 and the 1d window (fine.py), when chosen;
+    # The candidate behind day 1 and the 1d window (fine.py), when chosen and available;
     # days 2-5 stay on `method`.
     day1_method: str | None = None
 

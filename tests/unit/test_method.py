@@ -108,10 +108,11 @@ def test_choose_scores_the_held_out_season(conn: sqlite3.Connection) -> None:
 def test_candidates_are_the_methods_report_build_stores(conn: sqlite3.Connection) -> None:
     two_seasons(conn)
     rows = method.choose(conn, MOUNTAINS, AS_OF)
-    assert {r.method for r in rows} == {"raw_mean"}  # nothing stored yet
+    # Nothing stored yet: `six_mean` is set for day 1 whether or not it has a score.
+    assert {r.method for r in rows} == {"raw_mean", "six_mean"}
     stored(conn, "raw_mean", "resort_ratio", "corrected")
     loon = {r.method for r in method.choose(conn, MOUNTAINS, AS_OF) if r.mountain == "loon"}
-    assert loon == {"raw_mean", "resort_ratio", "corrected"}
+    assert loon == {"raw_mean", "resort_ratio", "corrected", "six_mean"}
 
 
 # --- live days ---------------------------------------------------------------------------------
@@ -157,7 +158,7 @@ def test_a_days_editions_are_averaged(conn: sqlite3.Connection) -> None:
     add_verification(conn, d, "loon", "raw_mean", 2.0, 4.0, edition="0700")
     add_verification(conn, d, "loon", "raw_mean", 3.0, 4.0, edition="0815")
     days, errors = method.live_errors(conn, "loon", {"raw_mean"}, method.current_season(AS_OF))
-    assert days == [d] and errors["raw_mean"] == [1.5]
+    assert days == [d] and errors["raw_mean"] == {d: 1.5}
 
 
 # --- store, load, jobs, CLI --------------------------------------------------------------------
@@ -189,6 +190,7 @@ def test_skill_learn_rewrites_method_gate(tmp_path: Path) -> None:
     summary = jobs.run_job(cfg, "skill-learn", AS_OF)
     assert summary["method_gate"]["loon"] == "resort_ratio"
     assert summary["method_gate"]["pico"] == "raw_mean"
+    assert summary["day1"] == "six_mean"
     n = conn.execute("SELECT count(DISTINCT mountain) FROM method_gate").fetchone()[0]
     assert n == len(cfg.mountains)
 
@@ -211,11 +213,12 @@ def test_cli_method_choose(
     header = next(line for line in lines if line.startswith("mountain"))
     assert header.split()[-1] == "role" and "chosen" not in header
     loon = {line.split()[1]: line.split()[7:] for line in lines if line.startswith("loon ")}
-    assert loon == {"raw_mean": [], "resort_ratio": ["headline"]}
+    assert loon["raw_mean"] == [] and loon["resort_ratio"] == ["headline"]
+    assert "loon           six_mean" in out
     assert conn.execute("SELECT count(*) FROM method_gate").fetchone()[0] == 0
     assert cli.main(["method", "choose", "--date", AS_OF.isoformat()]) == 0
     chosen = conn.execute("SELECT method FROM method_gate WHERE mountain = 'loon' AND chosen = 1")
-    assert [r[0] for r in chosen] == ["resort_ratio"]
+    assert {r[0] for r in chosen} == {"resort_ratio", "six_mean"}
 
 
 def test_cli_schedule_prints_every_slot(capsys: pytest.CaptureFixture[str]) -> None:
@@ -229,66 +232,66 @@ def test_cli_schedule_prints_every_slot(capsys: pytest.CaptureFixture[str]) -> N
 # --- finer models (J29) ----------------------------------------------------------------------
 
 
-def test_day_1_uses_a_fine_candidate_only_where_the_owner_set_one() -> None:
-    maes = {"raw_mean": 2.0, "resort_ratio": 1.5, "corrected": 1.4}
-    better = {m: 1.0 for m in ratio.FINE_METHODS}
-    globals_only = ("resort_ratio", {"corrected"}, None)
+def test_day_1_is_the_six_model_average_at_all_eight_whatever_scores_best() -> None:
+    maes = {"raw_mean": 2.0, "resort_ratio": 1.5, "corrected": 1.4, "six_mean": 1.9}
+    better = {m: 1.0 for m in ratio.FINE_METHODS if m != "six_mean"}
+    assert len(MOUNTAINS) == 8
     for m in MOUNTAINS:
-        if m.key not in ("loon", "cranmore"):
-            for name in ratio.FINE_METHODS:  # each alone, then all of them
-                assert method.decide_day1(m.key, {**maes, name: 1.0}) == globals_only
-            assert method.decide_day1(m.key, maes | better) == globals_only
-    day1 = {m: method.decide_day1(m, maes | better)[2] for m in ("loon", "cranmore")}
-    assert day1 == {"loon": "nbm_raw", "cranmore": "nbm_ratio"}
-    # Neither a better-scoring candidate nor a live score replaces the owner's choice.
-    assert method.decide_day1("loon", maes | {"nbm_raw": 1.6, "hrdps_ratio": 1.0})[2] == "nbm_raw"
-    # Without a score of its own (NBM too thin, or no data) day 1 stays on the global method.
-    assert method.decide_day1("loon", maes | {"hrdps_ratio": 1.0}) == globals_only
-    assert method.decide_day1(
-        "pico", {"raw_mean": 2.0, "resort_ratio": 1.97, "hrdps_ratio": 1}
-    ) == (
-        "raw_mean",
-        set(),
-        None,
-    )
-    assert [method.role(m) for m in ("resort_ratio", "corrected", "fine_ratio", "raw_mean")] == [
-        "headline",
-        "beneath",
-        "day1",
-        "headline",
-    ]
+        for extra in [better, *({name: 1.0} for name in better)]:  # all of them, then each alone
+            roles = {r.method: r.role for r in held_2025_26(m.key, maes | extra).values()}
+            assert {k: v for k, v in roles.items() if v} == {
+                "resort_ratio": "headline",
+                "corrected": "beneath",
+                "six_mean": "day1",
+            }
+    # Days 2-5 keep the global rule: Pico's resort-fitted method misses the margin.
+    pico = held_2025_26("pico", {"raw_mean": 2.0, "resort_ratio": 1.97, "six_mean": 1.0})
+    assert {k: r.role for k, r in pico.items() if r.chosen} == {
+        "raw_mean": "headline",
+        "six_mean": "day1",
+    }
+    # Without a score (every finer model thin, or no data) it stays set, with n = 0.
+    unscored = held_2025_26("loon", {"raw_mean": 2.0, "resort_ratio": 1.5, "hrdps_ratio": 1.0})
+    row = unscored["six_mean"]
+    assert (row.n, row.mae_in, row.raw_mean_mae_in, row.role) == (0, None, None, "day1")
+    assert [
+        method.role(m) for m in ("resort_ratio", "corrected", "six_mean", "nbm_raw", "raw_mean")
+    ] == ["headline", "beneath", "day1", "day1", "headline"]
 
 
 def test_no_candidate_scored_on_short_lead_data_is_set_for_day_1() -> None:
     short_lead = {ratio.fine_method(m) for m in historical_forecast.MODELS} | {ratio.FINE_RATIO}
     assert short_lead == {"ifs9_ratio", "aifs_ratio", "fine_ratio"}
-    assert not short_lead & set(method.DAY1_METHODS.values())
-    assert set(method.DAY1_METHODS.values()) <= set(ratio.FINE_METHODS)
-    assert set(method.DAY1_METHODS) <= {m.key for m in MOUNTAINS}
+    assert method.DAY1_METHOD == "six_mean" and method.DAY1_METHOD not in short_lead
+    assert not set(ratio.SIX_FINE) & set(historical_forecast.MODELS)
+    assert set(ratio.SIX_FINE) == {"ncep_hrrr_conus", "gem_hrdps_continental", "ncep_nbm_conus"}
 
 
 def held_2025_26(mountain: str, maes: dict[str, float]) -> dict[str, method.GateRow]:
     """The gate rows of a mountain whose 2 held-out days miss by each method's MAE."""
+    days = (date(2026, 1, 5), date(2026, 1, 6))
     rows = method._rows(
-        mountain, {m: [v, v] for m, v in maes.items()}, (date(2025, 11, 1), date(2026, 4, 30))
+        mountain,
+        {m: dict.fromkeys(days, v) for m, v in maes.items()},
+        (date(2025, 11, 1), date(2026, 4, 30)),
     )
     return {r.method: r for r in rows}
 
 
-# method_gate on frank, 2026-11-29T00:03Z (held-out 2025-26).
+# method_gate on frank, 2026-11-29T00:03Z (held-out 2025-26), with a `six_mean` score added.
 SUGARBUSH_MAES = {
     "raw_mean": 1.612, "resort_ratio": 1.273, "corrected": 1.324, "ifs9_ratio": 1.151,
     "fine_ratio": 1.179, "hrdps_ratio": 1.194, "nbm_raw": 1.244, "hrrr_ratio": 1.314,
-    "nbm_ratio": 1.317, "aifs_ratio": 1.382,
+    "nbm_ratio": 1.317, "aifs_ratio": 1.382, "six_mean": 1.24,
 }  # fmt: skip
 LOON_MAES = {
     "raw_mean": 1.563, "resort_ratio": 1.51, "corrected": 1.599, "nbm_raw": 1.374,
     "nbm_ratio": 1.387, "ifs9_ratio": 1.4, "fine_ratio": 1.407, "aifs_ratio": 1.418,
-    "hrdps_ratio": 1.473, "hrrr_ratio": 1.537,
+    "hrdps_ratio": 1.473, "hrrr_ratio": 1.537, "six_mean": 1.45,
 }  # fmt: skip
 
 
-def test_sugarbush_day_1_is_resort_fitted_and_every_candidate_keeps_its_scores(
+def test_every_candidate_keeps_its_scores_beside_the_six_model_average(
     conn: sqlite3.Connection,
 ) -> None:
     sugarbush = held_2025_26("sugarbush", SUGARBUSH_MAES)
@@ -296,18 +299,19 @@ def test_sugarbush_day_1_is_resort_fitted_and_every_candidate_keeps_its_scores(
     assert {m: r.role for m, r in sugarbush.items() if r.chosen} == {
         "resort_ratio": "headline",
         "corrected": "beneath",
+        "six_mean": "day1",
     }
     loon = held_2025_26("loon", LOON_MAES)
     assert {m: r.role for m, r in loon.items() if r.chosen} == {
         "resort_ratio": "headline",
-        "nbm_raw": "day1",
+        "six_mean": "day1",
     }
     with db.transaction(conn):
         method.store(
             conn, [*sugarbush.values(), *loon.values()], datetime(2026, 11, 29, tzinfo=UTC)
         )
     choice = method.load(conn)
-    assert choice.day1 == {"loon": "nbm_raw"}
+    assert choice.day1 == {"loon": "six_mean", "sugarbush": "six_mean"}
     assert choice.headline == {"loon": "resort_ratio", "sugarbush": "resort_ratio"}
     assert choice.shows("corrected") == ["sugarbush"]
 
@@ -338,7 +342,44 @@ def test_twenty_live_days_do_not_choose_another_fine_candidate(conn: sqlite3.Con
     assert chosen == {
         ("sugarbush", "resort_ratio"): "headline",
         ("loon", "resort_ratio"): "headline",
-        ("loon", "nbm_raw"): "day1",
+    }
+    # No live day has `six_mean` yet: every day still counts, and it stays set for day 1.
+    unscored = [r for r in method.choose(conn, MOUNTAINS, AS_OF) if r.method == "six_mean"]
+    assert len(unscored) == 8 and all(r.chosen and r.n == 0 for r in unscored)
+
+
+def test_live_days_from_before_the_six_model_average_still_count(
+    conn: sqlite3.Connection,
+) -> None:
+    stored(conn, "raw_mean", "resort_ratio", "six_mean")
+    for i in range(20):
+        d = date(2026, 11, 2) + timedelta(days=i)
+        for mountain in ("pico", "loon"):
+            add_verification(conn, d, mountain, "raw_mean", 2.0, 4.0)
+            add_verification(conn, d, mountain, "resort_ratio", 5.0, 4.0)
+            if i >= 15:  # stored from here on; NBM was stale at Loon on the last day
+                six = 3.0 if i % 2 else 3.5
+                if not (mountain == "loon" and i == 19):
+                    add_verification(conn, d, mountain, "six_mean", six, 4.0)
+                    add_verification(conn, d, mountain, "nbm_ratio", six, 4.0)
+    conn.commit()
+    with db.transaction(conn):
+        ratio.store(
+            conn,
+            [
+                ratio.RatioRow(m, "ncep_nbm_conus", "", "", 10.0, 20, "2026-11-25")
+                for m in ("pico", "loon")
+            ],
+        )
+    rows = {(r.mountain, r.method): r for r in method.choose(conn, MOUNTAINS, AS_OF)}
+    for mountain, n, mae in (("pico", 5, 0.8), ("loon", 4, 0.75)):
+        assert rows[(mountain, "raw_mean")].n == rows[(mountain, "resort_ratio")].n == 20
+        assert rows[(mountain, "resort_ratio")].role == "headline"
+        six_row = rows[(mountain, "six_mean")]
+        assert (six_row.n, six_row.mae_in, six_row.role) == (n, mae, "day1")
+        assert six_row.raw_mean_mae_in == 2.0  # on the same days
+    assert {m for m, name in rows if name == "six_mean" and rows[(m, name)].chosen} == {
+        m.key for m in MOUNTAINS
     }
 
 
@@ -364,10 +405,12 @@ def test_choose_scores_fine_candidates_and_leaves_thin_ones_out(conn: sqlite3.Co
     # nbm_raw would score 4.8 in (no error), but NBM has no fit days through 2025-04-30.
     assert "nbm_raw" not in rows and "nbm_ratio" not in rows and "ifs9_ratio" not in rows
     assert rows["hrrr_ratio"].mae_in == 2.4  # 5:1 fitted on 2024-25 vs 20:1 observed
-    assert not rows["hrrr_ratio"].chosen and rows["raw_mean"].chosen  # day 1 too: NBM is thin
+    assert not rows["hrrr_ratio"].chosen and rows["raw_mean"].chosen
+    # GFS and HRRR at 5:1 each; NBM is thin, so it is not in the average.
+    assert (rows["six_mean"].mae_in, rows["six_mean"].role) == (2.4, "day1")
     assert (rows["hrrr_ratio"].role, rows["raw_mean"].role) == ("", "headline")
     with db.transaction(conn):
         method.store(conn, rows.values(), datetime(2026, 11, 27, tzinfo=UTC))
     choice = method.load(conn)
-    assert choice.day1 == {}
+    assert choice.day1 == {"loon": "six_mean"}
     assert choice.headline == {"loon": "raw_mean"}
