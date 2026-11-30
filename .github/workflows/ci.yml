@@ -64,3 +64,14 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
       - run: scripts/smoke.sh hazelst:ci
+      - uses: docker/build-push-action@v7.4.0
+        with:
+          context: sidecar/signal
+          platforms: linux/amd64
+          load: true
+          provenance: false
+          tags: hazelst-signal:ci
+          build-args: GIT_SHA=${{ github.sha }}
+          cache-from: type=gha,scope=signal
+          cache-to: type=gha,mode=max,scope=signal
+      - run: scripts/smoke-signal.sh hazelst-signal:ci hazelst:ci

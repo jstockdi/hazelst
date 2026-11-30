@@ -67,6 +67,33 @@ services:
         limits: { cpus: "1.0", memory: 512M }
 ```
 
+The stack also runs the Signal sidecar, below ([Signal sidecar](#signal-sidecar)):
+hazelst joins a second, internal network and sets `HAZELST_SIGNAL_ENABLED`.
+
+```yaml
+networks:
+  signal-private: { internal: true }   # hazelst and hazelst-signal only
+  signal-egress: {}                    # hazelst-signal only: outbound to Signal
+
+volumes:
+  signal-store: {}                     # the linked account; mounted only in hazelst-signal
+
+services:
+  hazelst-signal:
+    image: ghcr.io/jstockdi/hazelst-signal@sha256:<digest>
+    container_name: hazelst-signal
+    restart: unless-stopped
+    networks: [signal-private, signal-egress]
+    environment:
+      SIGNAL_GROUP_TITLE: HazelSt Forecast
+    volumes: ["signal-store:/store:rw"]
+    user: "65533:65533"
+    read_only: true
+    tmpfs: ["/tmp:exec,mode=1777,size=128m"]   # signal-cli loads libsignal from /tmp
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+```
+
 `ANTHROPIC_API_KEY` must not appear in `hazelst.env` or `environment`: the
 Claude CLI prefers it over the token. The Claude CLI writes ~32 KB of config
 files under `HOME` per call; `/tmp` is a tmpfs, so nothing persists and the root
@@ -86,6 +113,9 @@ resort report site, and
 telemetry and update checks is disabled). frank is dual-stack with no per-container egress filter
 today; if one is added, this is the allowlist.
 
+The sidecar needs HTTPS egress to Signal's hosts only (`chat.signal.org`,
+`storage.signal.org`, and the other `*.signal.org` service hosts).
+
 ## Operations
 
 - **Logs:** stdout, one line per job step with source timings and failures
@@ -104,7 +134,7 @@ today; if one is added, this is the allowlist.
 - **Alerts:** `/metrics` exports `hazelst_report_published_timestamp_seconds`,
   `hazelst_backup_last_success_timestamp_seconds`, and
   `hazelst_report_job_failed`, read from the database at
-  scrape time. frank's Prometheus (frank-monitoring, on `edge`) scrapes
+  scrape time, and `hazelst_signal_post_failed` (J46; no alert rule yet). frank's Prometheus (frank-monitoring, on `edge`) scrapes
   `hazelst:8080` and evaluates `rules/hazelst.rules.yml`:
   `HazelstReportStale` (newest report older than 26 h for 15 min),
   `HazelstBackupStale` (newest backup older than 8 days for 30 min; backups are weekly),
@@ -192,6 +222,91 @@ today; if one is added, this is the allowlist.
   Read the reason and the last check errors in `docker logs hazelst` (the
   `narrative` step) or `run.error`; after fixing, publish by hand with
   `docker exec hazelst hazelst run report-refresh --edition <0815|1440> --now`.
+
+## Signal sidecar
+
+`hazelst-signal` holds the linked device of the owner's Signal account and posts
+the headline to one group (J46; rules in
+[agent-runs.md](../design/agent-runs.md#signal-post)). Its named volume
+`frank-hazelst_signal-store` is the registration: whoever reads it has the
+account. Nothing else mounts it, the weekly backup copies only `hazelst.db`, and
+no copy of it is to be made. `docker compose down` keeps it; `down -v` destroys it.
+
+**signal-cli** is the official Linux native build (x86-64-v3), pinned in
+`sidecar/signal/Dockerfile` by version and SHA-256. To move to a new version,
+download the archive and its `.asc`, check the signature, and pin the new hash:
+
+```bash
+curl -s https://github.com/AsamK.gpg | gpg --import    # FA10826A74907F9EC6BBB7FC2BA2CD21B5B09570
+gpg --verify signal-cli-<version>-Linux-native.tar.gz.asc
+shasum -a 256 signal-cli-<version>-Linux-native.tar.gz
+```
+
+0.14.10 verified 2026-11-30 against that key. Signal stops accepting old clients
+after some months, so update it when a post fails with `unauthorized` or the
+sidecar reports `account did not load`.
+
+**Status:**
+
+```bash
+docker exec hazelst hazelst signal status          # switch, linked, group, last posts, next editions
+docker exec hazelst-signal python /app/shim.py status
+```
+
+| `state` | Meaning |
+|---------|---------|
+| `not linked` | no account in the store, or the phone removed the device |
+| `linking`, `starting` | wait a minute |
+| `linked` | ready; `group` is `found`, `missing`, or `ambiguous` |
+| `account did not load`, `several accounts` | unhealthy; unlink and link again |
+
+**Link** (from the Mac, Tailscale on `battlecreek.work`, `brew install qrencode`):
+
+```bash
+python3 scripts/signal_link.py
+```
+
+It runs `signal-cli link -n "Hazel St"` inside the sidecar over SSH and opens a
+page with the QR code. On the phone: Signal > Settings > Linked devices > +, and
+scan it. A new code replaces one that expires (about 2 minutes), for 45 minutes;
+then it stops, and the same command starts again. Leave it running until the phone
+finishes. The code is a credential: it stays in a private temporary folder that is
+removed at the end, and is never printed. At the end it prints only whether the
+device is linked and the group was found.
+
+If the group is `missing`, post in it once from the phone and check the status
+again; the group must be titled exactly `HazelSt Forecast`.
+
+**Test** (a fixed text to Note to Self, nowhere else):
+
+```bash
+docker exec hazelst-signal python /app/shim.py note-to-self
+```
+
+**Post by hand**, today's newest edition, once (does nothing when that date's
+morning or afternoon post exists):
+
+```bash
+docker exec hazelst hazelst signal post
+```
+
+**Switch off:** `HAZELST_SIGNAL_ENABLED: "false"` in the frank compose file, then
+`make deploy STACK=hazelst`.
+
+**Unlink:** on the phone, Signal > Settings > Linked devices > Hazel St > Unlink.
+The phone's list is what revokes access; deleting the store alone leaves the
+device authorized. If the store may have been exposed, unlink first.
+
+**Link again** (after an unlink): remove the old store, then link as above.
+
+```bash
+docker rm -f hazelst-signal
+docker volume rm frank-hazelst_signal-store
+make deploy STACK=hazelst
+```
+
+The group is looked up again after a re-link. To move to another group, change
+`SIGNAL_GROUP_TITLE` and deploy.
 
 ## Defaults
 

@@ -1,0 +1,84 @@
+name: signal-image
+
+# The Signal sidecar's image changes only with its own sources, so it has its own
+# workflow: a hazelst release does not restart the sidecar.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "sidecar/signal/**"
+      - ".github/workflows/signal-image.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: signal-image-${{ github.sha }}
+
+env:
+  IMAGE: ghcr.io/jstockdi/hazelst-signal
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: docker/setup-buildx-action@v4.4.1
+
+      - name: Build (amd64)
+        uses: docker/build-push-action@v7.4.0
+        with:
+          context: sidecar/signal
+          platforms: linux/amd64
+          load: true
+          provenance: false
+          tags: ${{ env.IMAGE }}:${{ github.sha }}
+          build-args: GIT_SHA=${{ github.sha }}
+          cache-from: type=gha,scope=signal
+          cache-to: type=gha,mode=max,scope=signal
+
+      - name: Build hazelst for the smoke test
+        uses: docker/build-push-action@v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          provenance: false
+          tags: hazelst:smoke
+          cache-from: type=gha
+
+      - name: Smoke test the built image
+        run: scripts/smoke-signal.sh "$IMAGE:$GITHUB_SHA" hazelst:smoke
+
+      - uses: docker/login-action@v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push
+        id: push
+        uses: docker/build-push-action@v7.4.0
+        with:
+          context: sidecar/signal
+          platforms: linux/amd64
+          push: true
+          provenance: false
+          sbom: false
+          tags: ${{ env.IMAGE }}:${{ github.sha }}
+          build-args: GIT_SHA=${{ github.sha }}
+          cache-from: type=gha,scope=signal
+
+      - name: Print the digest
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          echo "digest: $IMAGE@$DIGEST"
+          {
+            echo "### Image"
+            echo
+            echo "- tag: \`$IMAGE:$GITHUB_SHA\`"
+            echo "- digest: \`$IMAGE@$DIGEST\`"
+          } >> "$GITHUB_STEP_SUMMARY"

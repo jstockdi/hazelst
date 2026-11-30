@@ -128,6 +128,8 @@ class Settings(BaseModel):
     nws_user_agent: str = DEFAULT_USER_AGENT
     enable_agents: bool = False
     scheduler: bool = False  # run the job schedule inside `hazelst serve` (on in production)
+    signal_enabled: bool = False  # post the headline to the Signal group (signal_post.py)
+    signal_url: str = "http://hazelst-signal:8081"  # the sidecar, on a private network
     agent_daily_calls: int = Field(default=10, ge=0)
     agent_roles: dict[str, AgentRole] = Field(default_factory=lambda: dict(DEFAULT_AGENT_ROLES))
     claude_token: SecretStr | None = None
@@ -203,6 +205,12 @@ def settings_from_env(env: Mapping[str, str] | None = None) -> Settings:
         values["scheduler"] = _parse_bool("HAZELST_SCHEDULER", env["HAZELST_SCHEDULER"])
     if "HAZELST_ENABLE_AGENTS" in env:
         values["enable_agents"] = _parse_bool("HAZELST_ENABLE_AGENTS", env["HAZELST_ENABLE_AGENTS"])
+    if "HAZELST_SIGNAL_ENABLED" in env:
+        values["signal_enabled"] = _parse_bool(
+            "HAZELST_SIGNAL_ENABLED", env["HAZELST_SIGNAL_ENABLED"]
+        )
+    if "HAZELST_SIGNAL_URL" in env:
+        values["signal_url"] = env["HAZELST_SIGNAL_URL"]
     if "HAZELST_AGENT_DAILY_CALLS" in env:
         values["agent_daily_calls"] = _parse_int(
             "HAZELST_AGENT_DAILY_CALLS", env["HAZELST_AGENT_DAILY_CALLS"]
