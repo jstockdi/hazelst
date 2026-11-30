@@ -50,6 +50,21 @@ test -z "$(docker port "$sidecar")"
 test "$(docker inspect -f '{{.HostConfig.ReadonlyRootfs}}' "$sidecar")" = true
 echo "sidecar: uid 65533, store 0700, rootfs read-only, no ports"
 
+test "$(docker exec "$sidecar" stat -c '%a %u' /store/avatars)" = "500 65533"
+if docker exec "$sidecar" sh -c ': > /store/avatars/group-smoke' 2>/dev/null; then
+  echo "a picture can be stored" >&2
+  exit 1
+fi
+docker exec "$sidecar" sh -c 'chmod 700 /store/avatars && : > /store/avatars/group-smoke'
+for _ in $(seq 1 15); do
+  left="$(docker exec "$sidecar" ls -A /store/avatars)"
+  if [ -z "$left" ]; then break; fi
+  sleep 1
+done
+test -z "$left"
+test "$(docker exec "$sidecar" stat -c '%a' /store/avatars)" = 500
+echo "avatars: cleared, unwritable"
+
 if [ "${SMOKE_SKIP_NATIVE:-}" != 1 ]; then
   docker exec "$sidecar" signal-cli --version
   # Loads libsignal from /tmp and opens the (empty) store.

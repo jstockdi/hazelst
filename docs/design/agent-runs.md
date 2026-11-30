@@ -147,13 +147,39 @@ queued and no row is written. No Claude call is involved.
 
 The sidecar (`sidecar/signal/shim.py`) keeps one `signal-cli jsonRpc` process
 receiving, so the linked device's queue drains. Received messages are dropped
-unread by anything else; attachments, stories, avatars, and stickers are not
-downloaded; no read receipts or typing indicators are sent (signal-cli's delivery
+unread by anything else; attachments, stories, and stickers are not downloaded, and
+no picture is stored (below); no read receipts or typing indicators are sent (signal-cli's delivery
 receipts are automatic, as on any linked device). signal-cli keeps its own
 contact, session, and group records in its store, as a linked device must. The
 group is found once, by exact title among the groups the account is in, and its
 id pinned in the store; a missing or ambiguous title is an error. While it is
 missing, the sidecar asks the phone for a sync at most every 10 minutes.
+
+**No pictures** (J47): signal-cli's `--ignore-avatars` covers received messages and
+device sync. A group lookup (`listGroups`, any first fetch of a group), a profile
+refresh (one precedes a send), and a storage sync download group and profile
+pictures regardless, and 0.14.10 has no option against it. So the sidecar makes
+`/store/avatars` a read-only directory (0500): signal-cli fails to open the file,
+ignores that, and downloads nothing. Every 5 seconds, and before signal-cli starts,
+any file found there is deleted (`avatars_removed`, a count).
+
+**Who was reached** (J47): each send logs `reached`, `failed`, and `unreported`,
+counts only. `unreported` is other members of the group (at the last lookup) with no
+result. The sidecar's outcome:
+
+| signal-cli 0.14.10 answers | Outcome |
+|----------------------------|---------|
+| at least one `SUCCESS` | `sent`, and never sent again: those members have it |
+| no results, and the account is the only member | `sent` |
+| an error, with a result for every other member, each proving no delivery (unregistered, untrusted identity, rate limit, invalid pre-key) | `not_sent` |
+| an error with fewer results, or with a network failure | `unknown` |
+| a reply of success with no results, in a group with other members | `unknown` |
+| an authorization error | `unknown` |
+
+A send that fails for every member is an error (`SendMessageResults.hasSuccess`), but
+an empty result list counts as success. signal-cli empties it when the sync message to
+the account's own devices fails after the members' sends were made, and raises an
+authorization error from that same step, so neither proves that nothing left.
 
 ## Claude roles
 
