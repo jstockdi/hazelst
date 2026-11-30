@@ -544,7 +544,9 @@ def _cmd_ratio_backtest(args: argparse.Namespace) -> int:
         " nw_upslope split; corrected = bias-scaled models blended by 1 / MAE;"
         " <model>_ratio = one finer model's snow water x its own ratio (hrrr, hrdps, nbm:"
         " Previous Runs, the global models' lead; ifs9, aifs: Historical Forecast, short lead);"
-        " fine_ratio = their mean; nbm_raw = NBM native snowfall"
+        " fine_ratio = their mean; nbm_raw = NBM native snowfall; six_mean = the six-model"
+        " average, the mean of resort_ratio's models and hrrr, hrdps, nbm (all at the global"
+        " models' lead; ECMWF 0.25 has no archived snowfall, so it is not in the score)"
     )
     fallback = {m: n for m, n in result.fine_fallback_days.items() if n}
     if fallback:
@@ -591,14 +593,13 @@ def _cmd_method_choose(args: argparse.Namespace) -> int:
         f"method choice as of {as_of}: held-out season {season[0]}..{season[1]} (fit through"
         f" {season[0].year}-04-30), or the current season's live days where a mountain has"
         f" >= {method.LIVE_DAYS}; a global method is chosen when its 1d MAE is"
-        f" >= {method.MARGIN_IN} in below raw_mean's and lowest; a finer-model candidate only"
-        " where it is set for day 1: "
-        + ", ".join(f"{m} {d}" for m, d in sorted(method.DAY1_METHODS.items()))
+        f" >= {method.MARGIN_IN} in below raw_mean's and lowest; day 1 is {method.DAY1_METHOD}"
+        " (the six-model average) at every mountain, whatever it scores"
     )
     print(
         f"role: {method.HEADLINE} = the page's method for the windows and days"
         f" (days 2-5 where a mountain has a {method.DAY1} row); {method.BENEATH} = shown"
-        f" beneath the headline, never as it; {method.DAY1} = a finer-model candidate for"
+        f" beneath the headline, never as it; {method.DAY1} = the candidate for"
         " day 1 only; blank = not chosen"
     )
     header = (

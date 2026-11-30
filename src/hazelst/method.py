@@ -4,9 +4,9 @@ forecast-method.md, "Method choice":
 
 - **Candidates.** `raw_mean` and every other method `report-build` stores in
   `forecast_window` that the held-out test can score (`resort_ratio`,
-  `corrected`), plus the finer-model day-1 candidates (`ratio.FINE_METHODS`,
-  J29) whether or not a report has stored them yet. A finer-model candidate
-  whose model has fewer than 15 fit days at a mountain is left out there
+  `corrected`), plus the day-1 candidates (`ratio.FINE_METHODS`, J29 and J45)
+  whether or not a report has stored them yet. A day-1 candidate whose models
+  have fewer than 15 fit days at a mountain is not scored there
   (`ratio.thin_methods`). `corrected` never becomes the headline
   (forecast-method.md, "Corrected value"): its row's `chosen` means the page
   shows it beneath the headline.
@@ -17,21 +17,24 @@ forecast-method.md, "Method choice":
   snow days with a resort report.
 - **Live days.** Once the current season has at least 20 live verified snow
   days at a mountain (1d `verification` rows of editions other than
-  `backfill`, every candidate scored on the day, report or a forecast at
+  `backfill`, every global candidate scored on the day, report or a forecast at
   least 0.5 inch), that mountain is decided on those days only. A day's error
-  is the mean over its editions.
+  is the mean over its editions. A day-1 candidate is scored on the live days
+  that have it, beside `raw_mean` on the same days: a day stored before the
+  candidate existed, or without one of its models, still counts.
 - **Rule.** A headline method is chosen when its MAE is at least 0.05 inch
   below `raw_mean`'s and it has the lowest MAE among the headline candidates;
   a tie for lowest keeps `raw_mean`. `corrected` is shown when its MAE is at
   least 0.05 inch below `raw_mean`'s.
-- **Day 1** (J43, decisions row 40). Scores do not pick a finer-model candidate.
-  The rule runs over the global candidates alone, and its method covers day 1
-  as well, except at the mountains in `DAY1_METHODS`, where the owner set one
-  candidate for day 1; both rows are `chosen` (`Choice.day1`,
-  `Choice.headline`). Every other candidate's scores are still written, with
-  `chosen` 0. Candidates scored on short-lead data (`ifs9_ratio`, `aifs_ratio`,
-  and `fine_ratio`, which contains them) are not comparable with the day-ahead
-  scores of the rest, so none may be in `DAY1_METHODS`.
+- **Day 1** (J45, decisions row 41). Scores do not pick a day-1 candidate. The
+  rule runs over the global candidates alone; the owner set `DAY1_METHOD`
+  (`six_mean`, the six-model average) for day 1 at every mountain, so both rows
+  are `chosen` (`Choice.day1`, `Choice.headline`) whatever it scores, with `n` 0
+  where it has no score. A run without it at a mountain (`fine.py`) uses the
+  global method for day 1 too. Every other candidate's scores are still written,
+  with `chosen` 0. Candidates scored on short-lead data (`ifs9_ratio`,
+  `aifs_ratio`, and `fine_ratio`, which contains them) are not comparable with
+  the day-ahead scores of the rest, so none may be `DAY1_METHOD`.
 """
 
 from __future__ import annotations
@@ -51,15 +54,15 @@ LIVE_DAYS = 20
 EPSILON = 1e-9
 # Methods shown beside the headline, never as it.
 BESIDE: frozenset[str] = frozenset({corrected.METHOD})
-# The only mountains where a finer-model candidate sets day 1, and which one; a change
-# is an owner decision (decisions row 40).
-DAY1_METHODS: Mapping[str, str] = {"cranmore": "nbm_ratio", "loon": ratio.NBM_RAW}
+# The candidate that sets day 1 at every mountain; a change is an owner decision
+# (decisions row 41).
+DAY1_METHOD = ratio.SIX_MEAN
 # What a chosen `method_gate` row does on the page (`hazelst method choose`, column `role`).
 HEADLINE, BENEATH, DAY1 = "headline", "beneath", "day1"
 
 
 def role(method: str) -> str:
-    """The page role of `method` when its row is chosen: `day1` for a finer-model
+    """The page role of `method` when its row is chosen: `day1` for a day-1
     candidate (day 1 only), `beneath` for `corrected` (shown under the headline),
     else `headline` (the windows and days; days 2-5 when a `day1` row is chosen)."""
     if method in ratio.FINE_METHODS:
@@ -94,7 +97,7 @@ class Choice:
 
     headline: dict[str, str]
     beside: dict[str, set[str]]
-    day1: dict[str, str] = field(default_factory=dict)  # a finer-model candidate for day 1
+    day1: dict[str, str] = field(default_factory=dict)  # the candidate for day 1
 
     def uses(self, method: str) -> list[str]:
         """Mountains whose headline is `method`."""
@@ -134,19 +137,8 @@ def stored_methods(conn: sqlite3.Connection) -> set[str]:
 
 
 def candidates(conn: sqlite3.Connection) -> set[str]:
-    """The stored methods and the finer-model day-1 candidates."""
+    """The stored methods and the day-1 candidates."""
     return stored_methods(conn) | set(ratio.FINE_METHODS)
-
-
-def decide_day1(mountain: str, maes: Mapping[str, float]) -> tuple[str, set[str], str | None]:
-    """(headline method, methods beside it, finer-model day-1 method or None).
-
-    The rule picks the headline from the global candidates. Day 1 follows it unless
-    `DAY1_METHODS` names a candidate for the mountain and it was scored there.
-    """
-    headline, beside = decide({m: v for m, v in maes.items() if m not in ratio.FINE_METHODS})
-    day1 = DAY1_METHODS.get(mountain)
-    return headline, beside, day1 if day1 in maes else None
 
 
 def decide(maes: Mapping[str, float]) -> tuple[str, set[str]]:
@@ -171,16 +163,21 @@ def decide(maes: Mapping[str, float]) -> tuple[str, set[str]]:
 
 def _rows(
     mountain: str,
-    errors: Mapping[str, Sequence[float]],
+    errors: Mapping[str, Mapping[date, float]],
     span: tuple[date, date] | None,
 ) -> list[GateRow]:
-    """Gate rows for one mountain from each method's absolute errors on the same days."""
-    maes = {m: sum(e) / len(e) for m, e in errors.items() if e}
-    headline, beside, day1 = decide_day1(mountain, maes)
-    raw = maes.get(RAW_MEAN)
+    """Gate rows for one mountain from each method's absolute error per day.
+
+    The global candidates share their days; a day-1 candidate may have fewer, and its
+    `raw_mean` MAE is on the same ones. `DAY1_METHOD` always has a row, chosen.
+    """
+    maes = {m: _mean(e.values()) for m, e in errors.items() if e}
+    headline, beside = decide({m: v for m, v in maes.items() if m not in ratio.FINE_METHODS})
+    raw = errors.get(RAW_MEAN, {})
     test_from, test_to = span if span else (None, None)
     out = []
     for method in sorted(maes, key=lambda m: (m != RAW_MEAN, m)):
+        same = [raw[day] for day in errors[method] if day in raw]
         out.append(
             GateRow(
                 mountain=mountain,
@@ -189,13 +186,20 @@ def _rows(
                 test_to=test_to,
                 n=len(errors[method]),
                 mae_in=round(maes[method], 3),
-                raw_mean_mae_in=None if raw is None else round(raw, 3),
-                chosen=method in (headline, day1) or method in beside,
+                raw_mean_mae_in=round(_mean(same), 3) if same else None,
+                chosen=method in (headline, DAY1_METHOD) or method in beside,
             )
         )
     if not out:
         out.append(GateRow(mountain, RAW_MEAN, test_from, test_to, 0, None, None, True))
+    if DAY1_METHOD not in maes:
+        out.append(GateRow(mountain, DAY1_METHOD, test_from, test_to, 0, None, None, True))
     return out
+
+
+def _mean(values: Iterable[float]) -> float:
+    found = list(values)
+    return sum(found) / len(found)
 
 
 # --- held-out season --------------------------------------------------------------------------
@@ -207,21 +211,21 @@ def held_out_errors(
     candidates: Iterable[str],
     as_of: date,
     tz: str = TIMEZONE,
-) -> tuple[tuple[date, date], dict[str, dict[str, list[float]]]]:
-    """(test span, mountain -> method -> absolute errors) on the held-out season."""
+) -> tuple[tuple[date, date], dict[str, dict[str, dict[date, float]]]]:
+    """(test span, mountain -> method -> day -> absolute error) on the held-out season."""
     test_from, test_to = held_out_season(as_of)
     fit_to = date(test_from.year, 4, 30)
     found = ratio.held_out(
         conn, mountains, fit_to=fit_to, test_from=test_from, test_to=test_to, tz=tz
     )
     wanted = set(candidates)
-    out: dict[str, dict[str, list[float]]] = defaultdict(lambda: defaultdict(list))
+    out: dict[str, dict[str, dict[date, float]]] = defaultdict(lambda: defaultdict(dict))
     for d in found.days:
         thin = set(found.thin.get(d.mountain, ()))
         for name, value in d.forecasts.items():
             method = ratio.LIVE_NAMES.get(name, name)
             if method in wanted and method not in thin:
-                out[d.mountain][method].append(abs(value - d.observed))
+                out[d.mountain][method][d.day] = abs(value - d.observed)
     return (test_from, test_to), out
 
 
@@ -233,12 +237,12 @@ def live_errors(
     mountain: str,
     candidates: Iterable[str],
     span: tuple[date, date],
-) -> tuple[list[date], dict[str, list[float]]]:
-    """(days, method -> each day's absolute error) over the live verified snow days in `span`.
+) -> tuple[list[date], dict[str, dict[date, float]]]:
+    """(days, method -> day -> absolute error) over the live verified snow days in `span`.
 
-    A day counts when every candidate scored at the mountain this season has a
-    1d row for one of its live editions; a day's error is the mean over those
-    editions.
+    A day counts when every global candidate scored at the mountain this season has
+    a 1d row for one of its live editions; a day's error is the mean over those
+    editions. A day-1 candidate has errors on the counted days it was stored for.
     """
     wanted = set(candidates)
     rows = conn.execute(
@@ -251,12 +255,12 @@ def live_errors(
     for for_date, edition, method, forecast_in, observed_in in rows:
         if method in wanted and forecast_in is not None and observed_in is not None:
             by_key[(for_date, edition)][method] = (forecast_in, observed_in)
-    scored = {m for methods in by_key.values() for m in methods}
+    scored = {m for methods in by_key.values() for m in methods} - set(ratio.FINE_METHODS)
     if RAW_MEAN not in scored:
         return [], {}
     per_day: dict[str, dict[str, list[float]]] = defaultdict(lambda: defaultdict(list))
     for (for_date, _edition), methods in by_key.items():
-        if set(methods) != scored:
+        if not scored <= set(methods):
             continue
         values = [f for f, _ in methods.values()] + [methods[RAW_MEAN][1]]
         if max(values) < learn.SNOW_DAY_IN:
@@ -264,10 +268,10 @@ def live_errors(
         for method, (forecast_in, observed_in) in methods.items():
             per_day[for_date][method].append(abs(forecast_in - observed_in))
     days = sorted(per_day)
-    errors: dict[str, list[float]] = defaultdict(list)
+    errors: dict[str, dict[date, float]] = defaultdict(dict)
     for day in days:
         for method, values in per_day[day].items():
-            errors[method].append(sum(values) / len(values))
+            errors[method][date.fromisoformat(day)] = _mean(values)
     return [date.fromisoformat(d) for d in days], errors
 
 

@@ -1,4 +1,4 @@
-"""The finer models' day-1 candidates in the live forecast (J29, decisions row 30).
+"""The day-1 candidates in the live forecast (J29, J45; decisions rows 30 and 41).
 
 forecast-method.md, "Snow amount" (finer models). Each ingest collects five
 finer models (`open_meteo.FINE_MODELS`), scored for day 1 only, because HRRR
@@ -8,22 +8,26 @@ and HRDPS end 18-48 h after their run:
   by temperature band times its own resolved `snow_ratio` (with the
   `nw_upslope` split, as `resort_ratio`); `fine_ratio`: the mean of those over
   the models with at least 15 fit days at the mountain; `nbm_raw`: NBM's
-  native snowfall as is (`ratio.fine_values`, the same rule the backtest
-  scores).
+  native snowfall as is; `six_mean`, the six-model average: the mean of each
+  used global model's `resort_ratio` value and the ratio value of each of HRRR,
+  HRDPS, and NBM with at least 15 fit days there (`ratio.fine_values` and
+  `ratio.six_members`, the same rules the backtest scores).
 - **Inputs.** A model counts when its run is at most 18 h old at `as_of` and
   it covers at least 23 hours of day 1 (6 AM -> 6 AM).
 - **Stored.** `report-build` writes each candidate's 1d `forecast_window` row,
   so `forecast-verify` scores it beside `raw_mean` every day.
-- **Shown.** Where the method choice uses a finer-model candidate for a
-  mountain's day 1 (`method.DAY1_METHODS`), day 1 takes its value and each window shifts by the same
-  difference, so the days still sum to the windows; days 2-5 stay on the
-  mountain's global method.
-- **Range** (J38). One model has no spread of its own, so the 1d range is the
-  min-max of every day-1 value at the mountain: each used global model's
-  `resort_ratio` value, each finer model's ratio value (models with at least 15
-  fit days there), and the value shown. The 3d and 5d ranges are the min-max of
-  those models' window totals: a global model's day-1 value plus its own later
-  days, a finer model's plus the mean's. Confidence follows from the range.
+- **Shown.** Day 1 is `six_mean` at every mountain (`method.DAY1_METHOD`): day 1
+  takes its value and each window shifts by the same difference, so the days
+  still sum to the windows; days 2-5 stay on the mountain's global method. With
+  none of HRRR, HRDPS, and NBM usable at a mountain there is no `six_mean`, and
+  day 1 is the global method's too.
+- **Range** (J45). The 1d range is the min-max of the values `six_mean` averages.
+  The 3d and 5d ranges are the min-max of those models' window totals: a global
+  model's day-1 value plus its own later days, a finer model's plus the mean's.
+  Confidence follows from the range. Any other candidate's stored row adds its
+  own value to that spread.
+- **Drawer.** Day 1's `by_model` holds each model's ratio value, so the six are
+  the values averaged; later days stay as Open-Meteo reports them.
 """
 
 from __future__ import annotations
@@ -32,7 +36,7 @@ import json
 import sqlite3
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 
 from hazelst import learn, ratio
@@ -50,9 +54,11 @@ class FineDay:
 
     values: dict[str, float]  # method -> day-1 snow
     by_model: dict[str, float]  # finer model -> its ratio value
-    # Every day-1 value the 1d range spans: global model -> its `resort_ratio` value,
-    # finer model with enough fit days -> its ratio value.
+    # Every day-1 value the 1d range spans, the ones `six_mean` averages: global model ->
+    # its `resort_ratio` value, HRRR / HRDPS / NBM with enough fit days -> its ratio value.
     spread: dict[str, float]
+    # Every model's ratio value for the drawer, stale and thin models' included.
+    drawer: dict[str, float] = field(default_factory=dict)
 
 
 def fresh_models(hourly: Iterable[HourlyRow], as_of: datetime) -> set[str]:
@@ -76,22 +82,27 @@ def compute_mountain(
     anchor: datetime,
     models: set[str],
     global_day1: Mapping[str, float],
+    all_global_day1: Mapping[str, float],
 ) -> FineDay | None:
     """Day-1 candidates from one ingest's summit rows; None when no finer model covers day 1.
 
-    `global_day1` is each used global model's day-1 value (`_global_day1`).
+    `models` are the fresh finer models; `global_day1` is each used global model's day-1
+    value (`_global_day1`), `all_global_day1` each global model's, stale ones included.
     """
     start = anchor.astimezone(UTC)
     end = start + timedelta(hours=24)
     hours: dict[str, list[tuple[float, float | None]]] = defaultdict(list)
     for row in rows:
-        if row.model not in models or row.elevation != "summit" or row.snowfall_in is None:
+        if not open_meteo.is_fine(row.model) or row.elevation != "summit":
+            continue
+        if row.snowfall_in is None:
             continue
         if start <= datetime.fromisoformat(row.valid_at) < end:
             hours[row.model].append((row.snowfall_in, row.temp_f))
-    waters = {
+    covered = {
         m: ratio._day_water(values) for m, values in hours.items() if len(values) >= learn.MIN_HOURS
     }
+    waters = {m: dw for m, dw in covered.items() if m in models}
     if not waters:
         return None
     day = mf.days[0]
@@ -106,11 +117,19 @@ def compute_mountain(
         for m in open_meteo.FINE_MODELS
         if ratio.fine_method(m) in values
     }
-    thin = set(ratio.thin_models(ratios, mf.key))
+    six = ratio.six_members(global_day1, by_model, ratio.thin_models(ratios, mf.key))
+    if six:
+        values[ratio.SIX_MEAN] = sum(six.values()) / len(six)
+    drawer = {
+        m: v
+        for m, dw in covered.items()
+        if (v := ratios.day_snow(ld, dw, m, split=True)) is not None
+    }
     return FineDay(
         values={k: round(v, 1) for k, v in values.items()},
         by_model=by_model,
-        spread={**global_day1, **{m: v for m, v in by_model.items() if m not in thin}},
+        spread=six or dict(global_day1),
+        drawer={**all_global_day1, **{m: round(v, 1) for m, v in drawer.items()}},
     )
 
 
@@ -151,6 +170,7 @@ def compute(
             anchor=forecast.anchor,
             models=models,
             global_day1=_global_day1(mf, forecast.used_models, ratio_forecasts.get(mf.key)),
+            all_global_day1=_global_day1(mf, open_meteo.MODELS, ratio_forecasts.get(mf.key)),
         )
         if found is not None:
             out[mf.key] = found
@@ -158,7 +178,7 @@ def compute(
 
 
 def _range(method: str, fd: FineDay) -> tuple[float, float]:
-    """The 1d range: every day-1 value at the mountain, the method's own included."""
+    """The 1d range: the values `six_mean` averages, and the method's own."""
     values = [*fd.spread.values(), fd.values[method]]
     return min(values), max(values)
 
@@ -182,6 +202,8 @@ def _window_range(
 
 
 def _by_model(method: str, fd: FineDay) -> dict[str, float | None]:
+    if method == ratio.SIX_MEAN:
+        return dict(fd.spread)
     if method == ratio.FINE_RATIO:
         return dict(fd.by_model)
     if method == ratio.NBM_RAW:
@@ -191,7 +213,7 @@ def _by_model(method: str, fd: FineDay) -> dict[str, float | None]:
 
 
 def _day1_models(method: str, fd: FineDay) -> dict[str, float | None]:
-    """The 1d window's models: every day-1 value, with the method's own model as shown."""
+    """The 1d window's models: the range's values, with the method's own model as shown."""
     if method == ratio.FINE_RATIO:
         return dict(fd.spread)
     return {**fd.spread, **_by_model(method, fd)}
@@ -240,13 +262,14 @@ def store_rows(
 def apply(
     forecast: Forecast, computed: Mapping[str, FineDay], chosen: Mapping[str, str]
 ) -> Forecast:
-    """The forecast with each mountain's chosen finer-model candidate as day 1.
+    """The forecast with each mountain's chosen day-1 candidate.
 
     `chosen` maps a mountain to its day-1 method; a mountain whose method is
-    not a finer-model candidate, or has no value today, is unchanged. Day 1
+    not a day-1 candidate, or has no value today, is unchanged. Day 1
     takes the candidate's value, every window shifts by the same difference
-    (floored at 0), and each window's range and confidence come from the spread
-    of all the models' day-1 values (`_range`, `_window_range`).
+    (floored at 0), each window's range and confidence come from the spread
+    of the six models' day-1 values (`_range`, `_window_range`), and day 1's
+    `by_model` (the drawer) holds each model's ratio value.
     """
     mountains = []
     for mf in forecast.mountains:
@@ -276,7 +299,16 @@ def apply(
                     "raw_mean_in": w.raw_mean_in if w.raw_mean_in is not None else w.snow_in,
                 }
             )
-        day1 = {"snow_in": value, "range": windows[WINDOW].range}
+        shown = mf.days[0].by_model
+        day1 = {
+            "snow_in": value,
+            "range": windows[WINDOW].range,
+            "by_model": {
+                **shown,
+                **{m: v for m, v in fd.drawer.items() if m in shown},
+                **{m: v for m, v in windows[WINDOW].by_model.items() if v is not None},
+            },
+        }
         days = [mf.days[0].model_copy(update=day1), *mf.days[1:]]
         mountains.append(
             mf.model_copy(update={"windows": windows, "days": days, "day1_method": method})

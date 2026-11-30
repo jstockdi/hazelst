@@ -880,8 +880,9 @@ and `cmc_gem_hrdps`.
   2025-10) and AIFS (none) keep the Historical Forecast, which stitches the
   first hours of successive runs, so their day is short-lead output, not a
   forecast issued the morning before (decisions row 30); the backtest
-  favors those two by lead time. Live finer-model days, scored by
-  `forecast-verify`, carry the true lead.
+  favors those two by lead time. The six-model average (`six_mean`, J45)
+  uses neither, and its archive score has no ECMWF 0.25° (no snowfall at lead).
+  Live finer-model days, scored by `forecast-verify`, carry the true lead.
 - **Rate limit.** Open-Meteo's free tier allows 600 calls a minute, 5,000 an
   hour, and 10,000 a day; a request over 10 variables or two weeks of data
   per location counts as several calls. A backfill request is one model ×

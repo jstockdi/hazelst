@@ -41,7 +41,7 @@ The user message is a JSON digest (`ReportDigest`):
   `favored_by`, `windows`
   (`1d` / `3d` / `5d` from 6 AM: `snow_in`, range `lo_in`–`hi_in`,
   `confidence`, `by_model`, `nws_in`, `nws_disagrees`; with a `day1_method`,
-  the range spans every model's day-1 value), `days[]` (`snow_in`,
+  day 1 is the average of the models in `1d` `by_model` and the range is theirs), `days[]` (`snow_in`,
   `precip_in`, `precip_type`, `base_precip_type`, `freezing_rain_at`,
   temperatures, `gust_mph`, `freezing_level_ft`, `tags`), `storm_type`,
   `alerts`, and
