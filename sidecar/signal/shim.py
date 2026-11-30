@@ -3,7 +3,8 @@
 It holds the linked account store, so nothing about an account, a recipient, or a
 group comes from a request. It posts text to one group, named in its own
 environment. Received messages are read so the queue drains, and dropped: nothing
-that arrives is logged, stored, or returned. signal-cli's own log is discarded.
+that arrives is logged, stored, or returned. signal-cli's own log is discarded, and
+it can keep no picture.
 
 Modes (`python shim.py <mode>`): `serve` (default), `link`, `status`, `note-to-self`,
 `healthcheck`. Standard library only.
@@ -208,6 +209,29 @@ def write_pin(store: Path, title: str, group_id: str) -> None:
     os.replace(partial, store / "group.json")
 
 
+def clear_avatars(store: Path) -> int:
+    """Delete the pictures signal-cli has stored and leave it a directory it cannot write to.
+
+    `--ignore-avatars` covers received messages and device sync only; a group lookup, a
+    profile refresh, and a storage sync always download. signal-cli 0.14.10 ignores the
+    failed write. Returns how many files were deleted.
+    """
+    avatars = store / "avatars"
+    avatars.mkdir(mode=0o500, exist_ok=True)
+    fd = os.open(avatars, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        with os.scandir(fd) as entries:
+            names = [e.name for e in entries if not e.is_dir(follow_symlinks=False)]
+        if names:
+            os.fchmod(fd, 0o700)
+            for name in names:
+                os.unlink(name, dir_fd=fd)
+        os.fchmod(fd, 0o500)
+    finally:
+        os.close(fd)
+    return len(names)
+
+
 def find_group(groups: Any, title: str, pinned: str | None) -> tuple[str, str | None]:
     """(`found` | `missing` | `ambiguous`, group id). A pinned id is never looked up again."""
     active = [g for g in groups or [] if g.get("isMember") and not g.get("isTerminated")]
@@ -218,6 +242,14 @@ def find_group(groups: Any, title: str, pinned: str | None) -> tuple[str, str | 
     if len(ids) == 1:
         return "found", ids[0]
     return ("ambiguous" if ids else "missing"), None
+
+
+def other_members(groups: Any, group_id: str | None) -> int:
+    """How many members the group has besides this account, itself a member."""
+    for group in groups or []:
+        if group.get("id") == group_id:
+            return max(len(group.get("members") or []) - 1, 0)
+    return 0
 
 
 # --- requests ----------------------------------------------------------------------
@@ -270,16 +302,53 @@ def parse_post(body: bytes) -> dict[str, str]:
     return params
 
 
-def classify(error: RpcError) -> tuple[str, str]:
+def send_results(answer: Any) -> list[dict[str, Any]]:
+    """The per-recipient results in a `send` answer, or in a failed one's `response`."""
+    found = answer.get("results") if isinstance(answer, dict) else None
+    return [r for r in found or [] if isinstance(r, dict)]
+
+
+def tally(results: list[dict[str, Any]], others: int) -> dict[str, int]:
+    """Counts only. `unreported` members are in the group but in no result."""
+    reached = sum(r.get("type") == "SUCCESS" for r in results)
+    return {
+        "reached": reached,
+        "failed": len(results) - reached,
+        "unreported": max(others - len(results), 0),
+    }
+
+
+def none_reached(results: list[dict[str, Any]], others: int) -> tuple[str, str]:
+    """`not_sent` only when every other member has a result that proves no delivery.
+
+    signal-cli 0.14.10 drops the results of sends it has made when the sync message to
+    the account's own devices then fails, so a missing result proves nothing.
+    """
+    certain = (
+        bool(results)
+        and len(results) >= others
+        and all(r.get("type") in NOT_DELIVERED for r in results)
+    )
+    return ("not_sent" if certain else "unknown"), "no_recipient_reached"
+
+
+def settle(results: list[dict[str, Any]], others: int) -> tuple[str, str]:
+    """(outcome, reason) of a send signal-cli reports as done. It reports an empty one too."""
+    if others == 0 or any(r.get("type") == "SUCCESS" for r in results):
+        return "sent", ""  # a partial success stays sent: a second send would duplicate it
+    return none_reached(results, others)
+
+
+def classify(error: RpcError, others: int) -> tuple[str, str]:
     """(outcome, reason) of a failed send: `not_sent` only when nothing can have left."""
     if error.code == -1 and not error.data:
         return "not_sent", "refused"  # not a member, group unknown: raised before any send
     if isinstance(error.data, dict):
-        results = (error.data.get("response") or {}).get("results") or []
+        results = send_results(error.data.get("response"))
         if results and all(r.get("type") in NOT_DELIVERED for r in results):
-            return "not_sent", "no_recipient_reached"
+            return none_reached(results, others)
     if "AuthorizationFailed" in error.message:
-        return "not_sent", "unauthorized"
+        return "unknown", "unauthorized"  # raised by the sync message too, after the sends
     return "unknown", "send_error"
 
 
@@ -311,6 +380,8 @@ class Sidecar:
         self._ready = False  # signal-cli has answered and holds the account
         self._started = self._looked_up = self._synced = float("-inf")
         self._group_id: str | None = None
+        self._others = 0  # the group's other members, at the last lookup
+        self._avatars_error = ""
         self.link_state = "not linked"
         self.group_state = "unknown"
         self._send_lock = threading.Lock()
@@ -333,10 +404,23 @@ class Sidecar:
 
     def tick(self, now: float) -> None:
         """Bring signal-cli up once the store is linked, and find the group once."""
+        self._drop_avatars()  # first: before signal-cli starts, and after each lookup or receive
         before = (self.link_state, self.group_state)
         self._tick(now)
         if (self.link_state, self.group_state) != before:
             log("state", linked=self.link_state, group=self.group_state)
+
+    def _drop_avatars(self) -> None:
+        error = ""
+        try:
+            removed = clear_avatars(self.store)
+            if removed:
+                log("avatars_removed", count=removed)
+        except OSError as exc:  # posting goes on; the type only, once
+            error = type(exc).__name__
+            if error != self._avatars_error:
+                log("avatars_error", type=error)
+        self._avatars_error = error
 
     def _tick(self, now: float) -> None:
         accounts = linked_accounts(self.store)
@@ -373,7 +457,7 @@ class Sidecar:
             if self._rpc.alive():
                 self._rpc.stop()
             self._rpc = None
-        self._ready, self._group_id = False, None
+        self._ready, self._group_id, self._others = False, None, 0
         self._looked_up = float("-inf")
         self.link_state, self.group_state = state, "unknown"
 
@@ -388,6 +472,7 @@ class Sidecar:
         except (RpcError, RpcUnknown, RpcDown):
             return
         self.group_state, self._group_id = find_group(groups, self.title, pinned)
+        self._others = other_members(groups, self._group_id)
         if self._group_id is not None and pinned is None:
             write_pin(self.store, self.title, self._group_id)
         if self.group_state == "missing" and now - self._synced >= SYNC_EVERY_S:
@@ -414,29 +499,33 @@ class Sidecar:
             return _outcome("not_sent", "not_linked")
         if group is None:
             return _outcome("not_sent", f"group_{self.group_state}")
-        return self._send({**params, "groupId": group}, "post")
+        return self._send({**params, "groupId": group}, "post", self._others)
 
     def note_to_self(self) -> tuple[int, dict[str, str]]:
         if self.link_state != "linked":
             return _outcome("not_sent", "not_linked")
-        return self._send({"message": NOTE_TEXT, "noteToSelf": True}, "note_to_self")
+        return self._send({"message": NOTE_TEXT, "noteToSelf": True}, "note_to_self", 0)
 
-    def _send(self, params: dict[str, Any], event: str) -> tuple[int, dict[str, str]]:
+    def _send(self, params: dict[str, Any], event: str, others: int) -> tuple[int, dict[str, str]]:
+        counts: dict[str, int] = {}
         with self._send_lock:
             rpc = self._rpc
             if rpc is None or not self._reachable():
                 answer = _outcome("not_sent", "offline")
             else:
                 try:
-                    rpc.call("send", params, SEND_TIMEOUT_S)
-                    answer = _outcome("sent", "")
+                    results = send_results(rpc.call("send", params, SEND_TIMEOUT_S))
+                    counts = tally(results, others)
+                    answer = _outcome(*settle(results, others))
                 except RpcDown:
                     answer = _outcome("not_sent", "signal_cli_down")
                 except RpcUnknown:
                     answer = _outcome("unknown", "no_answer")
                 except RpcError as exc:
-                    answer = _outcome(*classify(exc))
-        log(event, **answer[1])
+                    if isinstance(exc.data, dict):
+                        counts = tally(send_results(exc.data.get("response")), others)
+                    answer = _outcome(*classify(exc, others))
+        log(event, **answer[1], **counts)
         return answer
 
 

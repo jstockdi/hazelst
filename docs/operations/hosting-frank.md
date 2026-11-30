@@ -232,6 +232,24 @@ the headline to one group (J46; rules in
 account. Nothing else mounts it, the weekly backup copies only `hazelst.db`, and
 no copy of it is to be made. `docker compose down` keeps it; `down -v` destroys it.
 
+**What the store keeps.** No pictures: `/store/avatars` is empty and read-only (0500;
+[why](../design/agent-runs.md#signal-post)). Check with
+`docker exec hazelst-signal sh -c 'ls -A /store/avatars | wc -l'` (0); never delete
+anything else there. Beyond what posting to one group needs, signal-cli keeps the
+account's synced records, which it fetches again from Signal after any removal:
+contacts' numbers, names, nicknames, and profile keys, every group the account is in
+with its members, installed sticker packs, the number-lookup cache, and the content
+of sent messages (the resend log). They stay.
+
+**Log lines**, words and counts only:
+
+| `event` | Fields |
+|---------|--------|
+| `state` | `linked`, `group` |
+| `post`, `note_to_self` | `outcome`, `reason`; `reached`, `failed`, `unreported` when signal-cli gave results |
+| `avatars_removed` | `count` of pictures deleted |
+| `avatars_error`, `tick_error` | `type` of the error |
+
 **signal-cli** is the official Linux native build (x86-64-v3), pinned in
 `sidecar/signal/Dockerfile` by version and SHA-256. To move to a new version,
 download the archive and its `.asc`, check the signature, and pin the new hash:

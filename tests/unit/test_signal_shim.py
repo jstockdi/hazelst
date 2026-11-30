@@ -36,8 +36,15 @@ def load(name: str, path: Path) -> ModuleType:
 shim = load("signal_shim", ROOT / "sidecar" / "signal" / "shim.py")
 
 
-def group(title: str = TITLE, gid: str = "gid-1", **more: Any) -> dict[str, Any]:
-    return {"id": gid, "name": title, "isMember": True, "isTerminated": False, **more}
+def group(title: str = TITLE, gid: str = "gid-1", others: int = 2, **more: Any) -> dict[str, Any]:
+    members = [{"number": f"+1555555010{i}", "uuid": f"uuid-{i}"} for i in range(others + 1)]
+    base = {"id": gid, "name": title, "isMember": True, "isTerminated": False}
+    return {**base, "members": members, **more}
+
+
+def results(*types: str) -> dict[str, Any]:
+    found = [{"type": t, "recipientAddress": {"number": "+15555550100"}} for t in types]
+    return {"timestamp": 1, "results": found}
 
 
 class FakeRpc:
@@ -46,7 +53,7 @@ class FakeRpc:
         self.accounts = accounts
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self.up = True
-        self.send_result: Exception | None = None
+        self.send_result: Exception | dict[str, Any] = results("SUCCESS", "SUCCESS")
 
     def alive(self) -> bool:
         return self.up
@@ -60,8 +67,10 @@ class FakeRpc:
             return [{"number": "+15555550100"}] * self.accounts
         if method == "listGroups":
             return self.groups
-        if method == "send" and self.send_result is not None:
-            raise self.send_result
+        if method == "send":
+            if isinstance(self.send_result, Exception):
+                raise self.send_result
+            return self.send_result
         return {}
 
     def methods(self) -> list[str]:
@@ -264,33 +273,90 @@ def test_an_account_that_does_not_load_is_unhealthy(tmp_path: Path) -> None:
 
 
 def failed(*types: str) -> dict[str, Any]:
-    results = [{"type": t, "recipientAddress": {"number": "+15555550100"}} for t in types]
-    return {"response": {"timestamp": 1, "results": results}}
+    return {"response": results(*types)}
+
+
+UNREGISTERED, IDENTITY = "UNREGISTERED_FAILURE", "IDENTITY_FAILURE"
 
 
 @pytest.mark.parametrize(
-    ("error", "outcome"),
+    ("answer", "outcome", "reason"),
     [
-        (None, "sent"),
-        (shim.RpcDown(), "not_sent"),
-        (shim.RpcUnknown(), "unknown"),
-        (shim.RpcError(-1, "not a member", None), "not_sent"),
-        (shim.RpcError(-5, "rate", failed("RATE_LIMIT_FAILURE")), "not_sent"),
-        (shim.RpcError(-1, "x", failed("UNREGISTERED_FAILURE", "IDENTITY_FAILURE")), "not_sent"),
-        (shim.RpcError(-1, "x", failed("NETWORK_FAILURE")), "unknown"),
-        (shim.RpcError(-1, "x", failed("UNREGISTERED_FAILURE", "NETWORK_FAILURE")), "unknown"),
-        (shim.RpcError(-32603, "Failed (IOException)", None), "unknown"),
-        (shim.RpcError(-32603, "AuthorizationFailedException", None), "not_sent"),
-        (shim.RpcError(-3, "io", None), "unknown"),
+        (shim.RpcDown(), "not_sent", "signal_cli_down"),
+        (shim.RpcUnknown(), "unknown", "no_answer"),
+        (shim.RpcError(-1, "not a member", None), "not_sent", "refused"),
+        (shim.RpcError(-32603, "Failed (IOException)", None), "unknown", "send_error"),
+        (shim.RpcError(-32603, "AuthorizationFailedException", None), "unknown", "unauthorized"),
+        (shim.RpcError(-3, "io", None), "unknown", "send_error"),
+        # Results that are not signal-cli's: no crash, and nothing is claimed.
+        ({}, "unknown", "no_recipient_reached"),
+        ([], "unknown", "no_recipient_reached"),
+        ({"results": ["x"]}, "unknown", "no_recipient_reached"),
     ],
 )
-def test_send_outcomes(tmp_path: Path, error: Exception | None, outcome: str) -> None:
+def test_send_outcomes_without_results(
+    tmp_path: Path, answer: Any, outcome: str, reason: str
+) -> None:
     car, rpc = linked(tmp_path)
-    rpc.send_result = error
+    rpc.send_result = answer
+    status, body = car.post({"message": TEXT})
+    assert body == {"outcome": outcome, "reason": reason}
+    assert status == {"not_sent": 503, "unknown": 504}[outcome]
+
+
+@pytest.mark.parametrize(
+    ("answer", "outcome", "counts"),
+    [
+        (results("SUCCESS", "SUCCESS"), "sent", (2, 0, 0)),
+        # A partial success stays sent: a second send would duplicate it.
+        (results("SUCCESS", "NETWORK_FAILURE"), "sent", (1, 1, 0)),
+        (results("SUCCESS", UNREGISTERED), "sent", (1, 1, 0)),
+        (results("SUCCESS"), "sent", (1, 0, 1)),
+        # signal-cli drops the results when the sync to the own devices fails after the sends.
+        (results(), "unknown", (0, 0, 2)),
+        (shim.RpcError(-1, "x", failed(UNREGISTERED)), "unknown", (0, 1, 1)),
+        (shim.RpcError(-1, "x", failed(UNREGISTERED, IDENTITY)), "not_sent", (0, 2, 0)),
+        (shim.RpcError(-1, "x", failed(UNREGISTERED, "NETWORK_FAILURE")), "unknown", (0, 2, 0)),
+        (shim.RpcError(-1, "x", failed(*["NETWORK_FAILURE"] * 2)), "unknown", (0, 2, 0)),
+        (shim.RpcError(-1, "x", failed("NEW_FAILURE", UNREGISTERED)), "unknown", (0, 2, 0)),
+        (shim.RpcError(-5, "rate", failed(*["RATE_LIMIT_FAILURE"] * 2)), "not_sent", (0, 2, 0)),
+        (shim.RpcError(-4, "untrusted", failed(IDENTITY, IDENTITY)), "not_sent", (0, 2, 0)),
+        (results(UNREGISTERED, UNREGISTERED), "not_sent", (0, 2, 0)),
+    ],
+)
+def test_send_outcomes_and_counts(
+    tmp_path: Path,
+    capfd: pytest.CaptureFixture[str],
+    answer: Any,
+    outcome: str,
+    counts: tuple[int, int, int],
+) -> None:
+    car, rpc = linked(tmp_path)
+    rpc.send_result = answer
+    capfd.readouterr()
     status, body = car.post({"message": TEXT})
     assert body["outcome"] == outcome
     assert status == {"sent": 200, "not_sent": 503, "unknown": 504}[outcome]
-    assert "+1555" not in json.dumps(body)
+    assert rpc.methods().count("send") == 1
+    line = json.loads(capfd.readouterr().out)
+    assert line.pop("ts")
+    reached, not_reached, unreported = counts
+    expected = {"reached": reached, "failed": not_reached, "unreported": unreported}
+    assert line == {"event": "post", **body, **expected}
+
+
+def test_a_group_of_only_the_owner_is_sent_with_no_results(tmp_path: Path) -> None:
+    car, rpc = linked(tmp_path, [group(others=0)])
+    rpc.send_result = results()
+    assert car.post({"message": TEXT}) == (200, {"outcome": "sent"})
+
+
+def test_the_member_count_follows_the_lookup(tmp_path: Path) -> None:
+    car, rpc = linked(tmp_path)
+    rpc.groups = [group(others=1)]
+    car.tick(1000.0 + shim.GROUP_RECHECK_S)
+    rpc.send_result = shim.RpcError(-1, "x", failed(UNREGISTERED))
+    assert car.post({"message": TEXT})[1]["outcome"] == "not_sent"
 
 
 def test_offline_is_known_before_the_send(tmp_path: Path) -> None:
@@ -306,6 +372,78 @@ def test_note_to_self_is_a_fixed_text_to_no_group(tmp_path: Path) -> None:
     car, rpc = linked(tmp_path)
     assert car.note_to_self() == (200, {"outcome": "sent"})
     assert rpc.calls[-1] == ("send", {"message": shim.NOTE_TEXT, "noteToSelf": True})
+
+
+# --- pictures ------------------------------------------------------------------------------------
+
+
+def put_avatars(store: Path) -> Path:
+    """What signal-cli stored before this was handled."""
+    avatars = store / "avatars"
+    avatars.mkdir(mode=0o700, exist_ok=True)
+    avatars.chmod(0o700)
+    for name in ("group-secret-id", "profile-secret-id", "contact-secret-id"):
+        (avatars / name).write_bytes(b"picture")
+    return avatars
+
+
+def test_stored_pictures_go_before_signal_cli_starts(
+    tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    link_store(tmp_path)
+    shim.write_pin(tmp_path, TITLE, "gid-1")
+    (tmp_path / "attachments").mkdir()
+    (tmp_path / "attachments" / "kept").write_text("kept")
+    data = {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
+    avatars = put_avatars(tmp_path)
+    seen: list[list[str]] = []
+    rpc = FakeRpc([group()])
+
+    def start() -> FakeRpc:
+        seen.append(os.listdir(avatars))
+        return rpc
+
+    car = shim.Sidecar(tmp_path, TITLE, start_rpc=start, reachable=lambda: True)
+    car.tick(1000.0)
+    assert seen == [[]] and car.group_state == "found"
+    assert stat.S_IMODE(avatars.stat().st_mode) == 0o500
+    after = {p: p.read_bytes() for p in tmp_path.rglob("*") if p.is_file()}
+    assert {p: b for p, b in after.items() if p.name != ".link.lock"} == data
+    out = capfd.readouterr().out
+    assert json.loads(out.splitlines()[0])["count"] == 3 and "secret-id" not in out
+
+
+def test_signal_cli_can_write_no_picture(tmp_path: Path) -> None:
+    linked(tmp_path)
+    with pytest.raises(PermissionError):
+        (tmp_path / "avatars" / "group-x").write_bytes(b"picture")
+
+
+def test_pictures_stored_during_a_lookup_go_at_the_next_tick(tmp_path: Path) -> None:
+    car, _ = linked(tmp_path)
+    avatars = put_avatars(tmp_path)
+    car.tick(1005.0)
+    assert os.listdir(avatars) == []
+    assert stat.S_IMODE(avatars.stat().st_mode) == 0o500
+
+
+def test_only_the_avatars_directory_itself_is_cleared(
+    tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    link_store(tmp_path)
+    (tmp_path / "avatars").symlink_to(tmp_path / "data")
+    car = sidecar(tmp_path, FakeRpc([group()]))
+    car.tick(1000.0)
+    car.tick(1005.0)
+    assert (tmp_path / "data" / "accounts.json").exists()
+    assert car.link_state == "linked" and car.group_state == "found"  # posting goes on
+    assert capfd.readouterr().out.count("avatars_error") == 1
+    (tmp_path / "avatars").unlink()
+    avatars = put_avatars(tmp_path)
+    (avatars / "link").symlink_to(tmp_path / "data" / "accounts.json")
+    car.tick(1010.0)
+    assert os.listdir(avatars) == []
+    assert (tmp_path / "data" / "accounts.json").exists()
 
 
 # --- over HTTP, and the logs ---------------------------------------------------------------------
