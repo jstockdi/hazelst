@@ -32,7 +32,7 @@ limits=(--platform linux/amd64 --read-only --cap-drop ALL
 docker network create --internal "$id" >/dev/null
 docker volume create "$id-store" >/dev/null
 docker run -d --name "$sidecar" --network "$id" --network-alias hazelst-signal \
-  "${limits[@]}" --tmpfs /tmp:exec -v "$id-store:/store" "$signal_image" >/dev/null
+  "${limits[@]}" --memory 1g --tmpfs /tmp:exec,mode=1777,size=512m -v "$id-store:/store" "$signal_image" >/dev/null
 
 health=""
 for _ in $(seq 1 60); do
