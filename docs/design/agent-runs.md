@@ -97,6 +97,64 @@ job lock, and a failed step does not stop the next one.
 | `backup` | Sunday 4:00 AM weekly | online copy of the database to `backups/hazelst-<date>.db`; keeps the newest 4, removing older ones after the new copy is complete | — |
 | `season-backfill` | manual (`hazelst season-backfill --from D --to D`) | Open-Meteo Previous Runs (GFS, GEM, lead days 1–5), IEM LSR and PNS, NOHRSC 24 h grids into the same tables, one job per month; then `skill-learn` ([data-sources.md](data-sources.md#season-backfill-j22)) | — |
 
+### Signal post
+
+The scheduler posts the published headline to the owner's Signal group
+"HazelSt Forecast" (J46, `signal_post.py`), as the owner, through the
+`hazelst-signal` sidecar. On with `HAZELST_SIGNAL_ENABLED=true`; off, nothing is
+queued and no row is written. No Claude call is involved.
+
+- **Text**: the published headline, a blank line, and
+  `https://hazelst.thmxtp.com`. Link preview title "Hazel St Forecast", with no
+  image; nothing is fetched for it.
+- **Morning**: every day, when a scheduled 7:00 edition is published, with snow or
+  without. When the 7:00 slot published nothing, the scheduled 8:15 edition is the
+  morning post. An edition published at or after 10:00 AM (a late catch-up) is not
+  posted.
+- **Afternoon**: the 2:40 edition, only on a material change, before 5:00 PM.
+- **Scheduled only**: a post is queued by a schedule slot or the startup catch-up.
+  `hazelst run`, `--now`, `replay`, `season-backfill`, and the 7:15 to 9:00
+  rebuild slot queue none. (`hazelst signal post` queues today's newest edition by
+  hand, under the same one-per-date rule.)
+- **Material change**: the headline text differs from the morning post's, and on a
+  day both editions cover, at a mountain not known closed that day
+  (`open_state.closed_on`; `unknown` counts as open), one of these holds. All five
+  forecast days count (the days a headline may name); amounts are
+  `forecast.days[].snow_in`, rounded to the tenth the page shows.
+
+  | Rule | Definition |
+  |------|------------|
+  | Amount | it moved by at least 2″ |
+  | Any new snow | it crossed 0.5″ (`learn.SNOW_DAY_IN`, the page's fill line) and moved by at least 1″ |
+  | Type | the summit `precip_type` changed between `snow` and `rain` or `ice`, either way |
+
+  The comparison is with the report version that was posted that morning. With no
+  morning post that may have arrived (`sent` or `unknown`), there is no afternoon
+  post.
+- **One post per date and kind**: the `signal_post` row (unique on date and kind,
+  and on date and edition) is written when the edition is published, and claimed
+  (`sending`) before the request leaves.
+- **Sending**: every 30 seconds, outside the jobs and the job lock, so a failed
+  send never blocks or delays publishing. A failure that certainly sent nothing
+  (sidecar unreachable, not linked, group not found, Signal offline, refused) is
+  tried again after 5, 10, and 15 minutes; after the fourth attempt, or 45 minutes
+  after it was queued, the post is `failed`.
+- **Unknown outcome**: a timeout, a dropped connection, or a restart while a post
+  was `sending` may have delivered it. The row becomes `unknown` and is never sent
+  again: a missed message is better than a duplicate.
+- A `failed` or `unknown` post logs `"step": "signal-post"` with its reason and
+  sets `hazelst_signal_post_failed`.
+
+The sidecar (`sidecar/signal/shim.py`) keeps one `signal-cli jsonRpc` process
+receiving, so the linked device's queue drains. Received messages are dropped
+unread by anything else; attachments, stories, avatars, and stickers are not
+downloaded; no read receipts or typing indicators are sent (signal-cli's delivery
+receipts are automatic, as on any linked device). signal-cli keeps its own
+contact, session, and group records in its store, as a linked device must. The
+group is found once, by exact title among the groups the account is in, and its
+id pinned in the store; a missing or ambiguous title is an error. While it is
+missing, the sidecar asks the phone for a sync at most every 10 minutes.
+
 ## Claude roles
 
 All roles use `claude-opus-5-5` (the current default model), called through the
@@ -364,4 +422,5 @@ small structured-output call measured $0.005–0.034 per call at that price.
 | One source down | The JSON lists it in `sources_unavailable`; the run continues |
 | Open-Meteo down | Retry 3× over 20 min; then publish yesterday's forecast marked stale |
 | `report-write` / `report-revise` fail, or `report-check` still fails after 3 revisions | The job fails (`run.status = failed`, non-zero exit, the reason and last errors in `run.error` and the log); nothing is published and the previous edition stays. `/health` returns 503 and `hazelst_report_job_failed` is 1 until a report job succeeds; frank alerts on it (`HazelstReportFailed`). The `report-rebuild` slot (7:15, 7:30, … 9:00) retries the newest due edition when its job failed; it skips when agents are disabled or the daily call cap is reached. There is no page without prose: a failure is a bug to fix (decisions row 33) |
+| Signal post not sent | Retried over 30 minutes, then `failed`; an unknown outcome is never retried. The report is unaffected ([Signal post](#signal-post)) |
 | Container down at 7:00 | `report-build` runs on startup if today has no report |

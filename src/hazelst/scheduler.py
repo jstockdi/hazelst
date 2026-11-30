@@ -18,6 +18,7 @@ Each slot runs its steps in order in one scheduler thread; a step waits up to
 | 2:00 AM | skill-learn (rebuilds `skill`) |
 | Sunday 4:00 AM | backup (weekly, after the overnight jobs, before the morning ingest) |
 | Monday 3:00 AM | knowledge-review (after skill-learn) |
+| every 30 s | Signal posts that are due (only with HAZELST_SIGNAL_ENABLED; no job lock) |
 """
 
 from __future__ import annotations
@@ -35,7 +36,7 @@ from apscheduler.schedulers.background import (  # type: ignore[import-untyped]
 from apscheduler.triggers.combining import OrTrigger  # type: ignore[import-untyped]
 from apscheduler.triggers.cron import CronTrigger  # type: ignore[import-untyped]
 
-from hazelst import config, db, jobs
+from hazelst import config, db, jobs, signal_post
 
 LOCK_WAIT_S = 20 * 60
 MISFIRE_GRACE_S = 30 * 60
@@ -83,6 +84,10 @@ REBUILD = Slot("report-rebuild", dtime(7, 15), (Step("report-build", rebuild=Tru
 
 # Edition -> the slot whose last step publishes it (for catch-up).
 EDITION_SLOTS = {"0700": "report-build-0700", "0815": "refresh-0815", "1440": "report-refresh-1440"}
+
+REPORT_STEPS = ("report-build", "report-refresh")
+SIGNAL_POST_ID = "signal-post"
+SIGNAL_POST_EVERY_S = 30
 
 Runner = Callable[..., dict[str, Any]]
 
@@ -140,7 +145,39 @@ def run_slot(
             result = {"kind": step.kind, "error": f"{type(exc).__name__}: {exc}"}
         jobs.log_event(slot=slot.id, **{k: v for k, v in result.items() if k != "slot"})
         results.append(result)
+        if step.kind in REPORT_STEPS and not step.rebuild and result.get("status") == "published":
+            plan_signal_post(cfg, day, str(result["edition"]))
     return results
+
+
+def plan_signal_post(cfg: config.Config, day: date, edition: str) -> None:
+    """Queue the Signal post for an edition a slot just published; never fails the slot."""
+    try:
+        planned = signal_post.after_publish(cfg, day, edition, jobs.clock())
+    except Exception as exc:
+        planned = {"status": "error", "error": f"{type(exc).__name__}: {exc}"}
+    if planned is not None:
+        jobs.log_event(step="signal-post", **planned)
+
+
+def send_signal_posts(cfg: config.Config) -> None:
+    """Send the Signal posts that are due. Runs beside the jobs, without the job lock."""
+    try:
+        for sent in signal_post.send_due(cfg, jobs.clock()):
+            jobs.log_event(step="signal-post", **sent)
+    except Exception as exc:
+        jobs.log_event(step="signal-post", status="error", error=type(exc).__name__)
+
+
+def recover_signal_posts(cfg: config.Config) -> None:
+    """Before the first send: a post interrupted by a restart is `unknown`, not resent."""
+    try:
+        interrupted = signal_post.recover(cfg)
+    except Exception as exc:
+        jobs.log_event(step="signal-post", status="error", error=type(exc).__name__)
+        return
+    if interrupted:
+        jobs.log_event(step="signal-post", status="unknown", interrupted=interrupted)
 
 
 def due_catch_up(cfg: config.Config, now: datetime) -> Slot | None:
@@ -197,6 +234,17 @@ def build(cfg: config.Config, runner: Runner = jobs.run_job) -> BackgroundSchedu
         misfire_grace_time=10 * 60,
     )
     scheduler.add_job(catch_up, args=(cfg,), kwargs={"runner": runner}, id="catch-up")
+    if cfg.settings.signal_enabled:
+        recover_signal_posts(cfg)
+        scheduler.add_job(
+            send_signal_posts,
+            "interval",
+            seconds=SIGNAL_POST_EVERY_S,
+            args=(cfg,),
+            id=SIGNAL_POST_ID,
+            max_instances=1,
+            coalesce=True,
+        )
     return scheduler
 
 

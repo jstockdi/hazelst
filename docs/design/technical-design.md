@@ -32,7 +32,9 @@ Detail lives in the linked specs; this document is the map and the decisions.
 - Run unattended on frank under its existing conventions.
 
 **Non-goals (v1)**
-- Accounts, notifications, email, or push.
+- Accounts, email, or push, and any notification beyond one: the headline
+  posted to the owner's Signal group (J46, decisions row 42). No replies,
+  commands, or per-person settings.
 - Mountains outside the roster; summer operation.
 - An admin web UI (the CLI over `docker exec` is the admin surface).
 - Real-time lift status beyond what resort reports carry.
@@ -45,14 +47,20 @@ Detail lives in the linked specs; this document is the map and the decisions.
                     │                                    │                  │
                     │                                    ├─ web (read-only) │
                     │                                    ├─ scheduler/jobs  │
-                    │                                    └─ /data/hazelst.db│
+                    │                                    ├─ /data/hazelst.db│
+                    │                                    │                  │
+                    │        private network, one POST ─▶ hazelst-signal    │
+                    │                                      └ account store  │
                     └────────────────────────────────────┬──────────────────┘
                                                          │ HTTPS egress
         Open-Meteo · api.weather.gov · IEM · NOHRSC · resort sites · api.anthropic.com
+        (hazelst-signal only: Signal)
 ```
 
 One container, one process, one SQLite file. No inbound ports beyond Caddy on
-the `edge` network.
+the `edge` network. A second container, `hazelst-signal` (J46), holds the linked
+Signal account; hazelst fetches outside pages and runs agents, so it can never
+read that store ([§14](#14-security)).
 
 ## 3. Stack
 
@@ -69,6 +77,7 @@ the `edge` network.
 | Charts | Hand-built inline SVG (ported from `prototype/render.py`) | No plotting stack in the image |
 | Claude | Claude Agent SDK (`claude-agent-sdk`, bundles the Claude Code CLI) with a `claude setup-token` token; `claude-opus-5-5`; structured outputs | See [agent-runs.md](agent-runs.md) |
 | Metrics | `prometheus_client` at `/metrics` | frank Phase 5 monitoring can scrape it |
+| Signal | signal-cli 0.14.10 (official Linux native build) behind a stdlib Python shim, in its own container (`sidecar/signal/`) | The account store stays out of the hazelst container |
 | Fonts | Fraunces + Inter (OFL), self-hosted in the image | No third-party requests from the page |
 | Lint / types / tests | `ruff`, `mypy`, `pytest` | |
 
@@ -106,10 +115,13 @@ hazelst/
     web.py               # Starlette app
     jobs.py              # job functions (ingest-forecast, report-build, ...)
     scheduler.py         # cron wiring + startup catch-up
+    signal_post.py       # the headline to the Signal group: plan, send, retry (J46)
     cli.py               # hazelst serve|run|schedule|replay|knowledge|config|agents|record|season-backfill
   config/mountains.json
   .claude/skills/hazel-st/SKILL.md     # regional knowledge; part of the report-write system prompt
   .claude/commands/                    # /forecast, /powder, /mountain (call the CLI locally)
+  sidecar/signal/                      # the hazelst-signal image: Dockerfile, shim.py (J46)
+  scripts/signal_link.py               # links the sidecar from the Mac
   tests/  fixtures/  unit/  contract/  golden/
   prototype/                           # the 2026-11-25 proof; removed once ported
   docs/
@@ -133,6 +145,7 @@ network except Claude, web never writes.**
 | `render` | `ReportPayload` + narrative | HTML | Pure; golden-tested |
 | `web` | DB (read-only connection) | HTTP | Cached until the next job commits |
 | `jobs` | — | orchestrates the above in a `run` | Holds the job lock |
+| `signal_post` | a published `report` row | one POST to the sidecar, `signal_post` rows | Called by the scheduler after the job, without the job lock; never fails a report |
 
 ## 6. Data flow — one morning
 
@@ -157,7 +170,7 @@ Mon 03:00 knowledge-review ─▶ knowledge / config_change (proposed)
 
 | Source | Holds | Changes by |
 |--------|-------|-----------|
-| Environment | `CLAUDE_CODE_OAUTH_TOKEN` (secret), `HOME` (`/tmp/home`, writable for the Claude CLI), `NWS_USER_AGENT`, `TZ`, `HAZELST_DB`, `HAZELST_AGENT_DAILY_CALLS` (default 10), `HAZELST_ENABLE_AGENTS`, `HAZELST_SCHEDULER` (run the job schedule inside `hazelst serve`; default false, `true` on frank), `HAZELST_AGENT_MODEL_<ROLE>` / `HAZELST_AGENT_EFFORT_<ROLE>` (optional per-role overrides) | frank compose / SOPS |
+| Environment | `CLAUDE_CODE_OAUTH_TOKEN` (secret), `HOME` (`/tmp/home`, writable for the Claude CLI), `NWS_USER_AGENT`, `TZ`, `HAZELST_DB`, `HAZELST_AGENT_DAILY_CALLS` (default 10), `HAZELST_ENABLE_AGENTS`, `HAZELST_SCHEDULER` (run the job schedule inside `hazelst serve`; default false, `true` on frank), `HAZELST_AGENT_MODEL_<ROLE>` / `HAZELST_AGENT_EFFORT_<ROLE>` (optional per-role overrides), `HAZELST_SIGNAL_ENABLED` (post the headline to the Signal group; default false, `true` on frank), `HAZELST_SIGNAL_URL` (the sidecar) | frank compose / SOPS |
 | `config/mountains.json` (in image) | Roster, coordinates, elevations, thresholds, adapters, `season_open` | PR + release |
 | `config_change` (accepted rows) | Threshold overrides learned in season (`mountain.<key>.wind_hold_mph.watch` / `.likely`) | `hazelst config accept <id>` |
 | `agents/prompts/*` + `SKILL.md` (in image) | Role prompts, regional knowledge | PR + release |
@@ -227,6 +240,10 @@ Summarized from [agent-runs.md](agent-runs.md):
   `ghcr.io/jstockdi/hazelst:<sha>` with `GITHUB_TOKEN` (`packages: write`), print
   the digest. Single-platform manifest (no provenance attestation); no `latest`
   tag. The package is public because the repo is public.
+- `signal-image.yml` (push to `main` that touches `sidecar/signal/`): the same for
+  `ghcr.io/jstockdi/hazelst-signal`, after `scripts/smoke-signal.sh` (also in
+  `ci.yml`): unlinked health, rejected fields, and that hazelst cannot read the
+  store. A hazelst release does not rebuild or restart the sidecar.
 - Deploy: a PR to the frank repo pins the digest in
   `projects/hazelst/compose.yml`; after merge, `make deploy STACK=hazelst` on
   frank. Rollback = previous digest. Details:
@@ -242,6 +259,9 @@ Summarized from [agent-runs.md](agent-runs.md):
   the Claude CLI can write its config files on the tmpfs.
 - `HEALTHCHECK` calls `/health` with the bundled Python (no curl in the image).
 - Limits: 1 CPU, 512 MB.
+- The sidecar (`hazelst-signal`): `python:3.13-slim` plus the signal-cli binary,
+  user `65533:65533`, the same read-only and capability rules, 1 CPU, 512 MB. Its
+  `/tmp` tmpfs allows execution because signal-cli loads libsignal from there.
 
 ## 13. Observability
 
@@ -253,7 +273,8 @@ Summarized from [agent-runs.md](agent-runs.md):
   condition for frank monitoring (`hazelst_report_published_timestamp_seconds`,
   alert `HazelstReportStale` in frank's Prometheus), and so is a report job
   that published nothing (`hazelst_report_job_failed`, alert
-  `HazelstReportFailed`; J33).
+  `HazelstReportFailed`; J33). `hazelst_signal_post_failed` is 1 when the newest
+  finished Signal post was given up or its outcome is unknown (J46).
 
 ## 14. Security
 
@@ -268,6 +289,15 @@ Summarized from [agent-runs.md](agent-runs.md):
 - Resort pages and discussion text are untrusted data: passed to Claude as
   data inside the digest, never as instructions; outputs are schema-validated
   and claim-checked.
+- Signal account (J46): the store in the `hazelst-signal` volume gives full access
+  to the owner's account. It is mounted only there (0700, uid 65533; hazelst is
+  65532), on no host path that hazelst mounts and in no backup. The sidecar
+  publishes no port and is not on `edge`; hazelst reaches one POST endpoint that
+  takes text and an optional preview of this site. No recipient, group, account,
+  attachment, or signal-cli argument comes from a request, and the one group is
+  fixed in the sidecar's environment. A hazelst that is taken over can at most
+  post text to that group. Received messages are drained and dropped; signal-cli's
+  log is discarded; the shim logs fixed words only.
 - Egress allowlist documented in hosting-frank.md.
 
 ## 15. Performance and size

@@ -67,9 +67,15 @@ def health_status(db_path: Path) -> tuple[bool, dict[str, object]]:
     return healthy, body
 
 
+LAST_SIGNAL_POST = (
+    "SELECT status FROM signal_post WHERE status IN ('sent', 'failed', 'unknown')"
+    " ORDER BY id DESC LIMIT 1"
+)
+
+
 class FreshnessCollector(Collector):
-    """Report and backup freshness, and the last report job's outcome, read from the
-    database at scrape time.
+    """Report and backup freshness, and the outcome of the last report job and the last
+    Signal post, read from the database at scrape time.
 
     frank's Prometheus alerts on these (report age > 26 h, a failed report job,
     technical-design §13). A metric is omitted while its row does not exist yet.
@@ -91,6 +97,7 @@ class FreshnessCollector(Collector):
                 "SELECT max(finished_at) FROM run WHERE kind = 'backup' AND status = 'ok'"
             ).fetchone()[0]
             last_job = conn.execute(LAST_REPORT_JOB).fetchone()
+            last_post = conn.execute(LAST_SIGNAL_POST).fetchone()
         except sqlite3.Error:
             return
         finally:
@@ -115,6 +122,13 @@ class FreshnessCollector(Collector):
                 "1 when the newest finished report-build or report-refresh run failed"
                 " (no checked narrative was published), else 0",
                 value=1.0 if last_job[0] == "failed" else 0.0,
+            )
+        if last_post is not None:
+            yield GaugeMetricFamily(
+                "hazelst_signal_post_failed",
+                "1 when the newest finished Signal post was given up or its outcome is"
+                " unknown, else 0",
+                value=0.0 if last_post[0] == "sent" else 1.0,
             )
 
 

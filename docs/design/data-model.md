@@ -26,6 +26,7 @@ the lock writes no `run` row.
 | **Normalized** | `forecast_hourly`, `forecast_precip`, `model_grid`, `nws_grid`, `discussion`, `alert`, `observation`, `snow_report` | ingest jobs, from `fetch` | append-only; rebuildable from Raw |
 | **Derived** | `forecast_window`, `forecast_day`, `verification`, `skill`, `snow_ratio`, `method_gate` | build / verify / learn jobs | recomputed |
 | **Published** | `report`, `agent_call` | build job | append-only (new version per rerun) |
+| **Sent** | `signal_post` | scheduler (J46) | one row per date and kind; status changes only |
 | **Knowledge** | `knowledge`, `config_change` | `knowledge-propose` + owner | status changes only |
 
 Raw is the source of truth: any parser fix can re-derive Normalized and Derived
@@ -196,6 +197,19 @@ CREATE TABLE agent_call (
   result_subtype TEXT,                      -- ResultMessage.subtype (success | error_max_turns | ...)
   check_errors JSON
 );
+CREATE TABLE signal_post (                  -- migration 0010 (J46): one row per message to the Signal group
+  id INTEGER PRIMARY KEY,
+  for_date DATE NOT NULL, edition TEXT NOT NULL,   -- edition 0700 | 0815 | 1440
+  kind TEXT NOT NULL CHECK (kind IN ('morning', 'afternoon')),
+  report_version INTEGER NOT NULL,          -- the report version whose headline this is
+  text TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('pending', 'sending', 'sent', 'failed', 'unknown')),
+                                            -- unknown: may have been delivered; never sent again
+  attempts INTEGER NOT NULL DEFAULT 0,
+  error TEXT,                               -- the last attempt's reason, a fixed word
+  created_at TEXT NOT NULL, next_attempt_at TEXT, sent_at TEXT,
+  UNIQUE (for_date, kind), UNIQUE (for_date, edition)
+);
 
 -- Knowledge ----------------------------------------------------------------
 CREATE TABLE knowledge (
@@ -342,6 +356,9 @@ the volume holds the database and five copies, which reach 9.8 GB at about
 J40). The volume has to grow, or fewer copies be kept, before then.
 
 ## Backup
+
+The Signal account store is not in the database: it is the sidecar's own volume,
+and no backup of it is made (losing it means linking again).
 
 The DB is the product's memory. The weekly `backup` job (Sunday 4:00 AM)
 copies it with Python's `sqlite3` online backup API to

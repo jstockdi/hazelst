@@ -228,6 +228,31 @@ def _cmd_schedule(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_signal_status(args: argparse.Namespace) -> int:
+    from hazelst import scheduler, signal_post
+
+    cfg = config.load()
+    _open_db(cfg).close()
+    fires = dict(scheduler.next_runs(cfg, datetime.now(UTC)))
+    editions = {e: fires[slot].isoformat() for e, slot in scheduler.EDITION_SLOTS.items()}
+    out = {**signal_post.status(cfg), "next_editions": editions}
+    print(json.dumps(out, indent=2, ensure_ascii=False))
+    return 0
+
+
+def _cmd_signal_post(args: argparse.Namespace) -> int:
+    """Post today's newest published edition once, through the scheduler's own send step."""
+    from hazelst import signal_post
+
+    cfg = config.load()
+    _open_db(cfg).close()
+    now = datetime.now(UTC)
+    planned = signal_post.plan_newest(cfg, jobs.today(cfg), now)
+    sends = signal_post.send_due(cfg, now)
+    print(json.dumps({"planned": planned, "sends": sends}, indent=2))
+    return 1 if any(s["status"] != "sent" for s in sends) else 0
+
+
 def _cmd_healthcheck(args: argparse.Namespace) -> int:
     """Exit 0 when GET /health returns 200 (the image HEALTHCHECK; no curl in the image)."""
     import urllib.error
@@ -978,6 +1003,19 @@ def build_parser() -> argparse.ArgumentParser:
 
     p_schedule = sub.add_parser("schedule", help="print the job schedule and each slot's next run")
     p_schedule.set_defaults(handler=_cmd_schedule)
+
+    p_signal = sub.add_parser("signal", help="the Signal group post: status, post")
+    signal_sub = p_signal.add_subparsers(dest="signal_command", metavar="<signal-command>")
+    p_signal_status = signal_sub.add_parser(
+        "status", help="enabled, linked, group found, and the last posts"
+    )
+    p_signal_status.set_defaults(handler=_cmd_signal_status)
+    p_signal_post = signal_sub.add_parser(
+        "post",
+        help="post today's newest published edition to the group, once"
+        " (a date's morning or afternoon post that exists is never repeated)",
+    )
+    p_signal_post.set_defaults(handler=_cmd_signal_post)
 
     p_agents = sub.add_parser("agents", help="Claude calls: smoke test and the agent_call log")
     agents_sub = p_agents.add_subparsers(dest="agents_command", metavar="<agents-command>")
