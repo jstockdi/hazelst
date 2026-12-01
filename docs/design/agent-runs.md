@@ -90,7 +90,7 @@ job lock, and a failed step does not stop the next one.
 | `ingest-forecast` | 6:45 AM, 8:10 AM, 2:30 PM | Open-Meteo (summit, base), NWS grids, alerts, discussions → `fetch` → normalize (`forecast_hourly` from 6 AM local on the ingest date); then the precipitation-type fields (J40) → `forecast_precip`, whose failure is logged and never fails the job | — |
 | `ingest-obs` | 6:50 AM, 8:10 AM, 2:30 PM | Resort adapters, PNS, LSR, NOHRSC → `fetch` → `observation`, `snow_report` | `conditions-extract`, only when an adapter fails |
 | `report-build` | 7:00 AM | derive → digest → `report-write` → `report-check` → (`report-revise` → `report-check`, up to 3 rounds) → `report` | `report-write`, `report-revise` |
-| `report-refresh` | 8:15 AM, 2:40 PM | re-derive from the latest ingest; update numbers, alerts, conditions; re-run `report-check` against the newest checked draft of the day (the `agent_call` output that passed) and revise it (up to 3 rounds) if it now fails; with no checked draft today, write one as `report-build` does | `report-revise` only if the check now fails; `report-write` only without a checked draft |
+| `report-refresh` | 8:15 AM, 2:40 PM | re-derive from the latest ingest that stored forecast hours (an `ingest-forecast` run whose Open-Meteo fetches all failed still finishes ok on NWS alone, and is passed over); update numbers, alerts, conditions; re-run `report-check` against the newest checked draft of the day (the `agent_call` output that passed) and revise it (up to 3 rounds) if it now fails; with no checked draft today, write one as `report-build` does | `report-revise` only if the check now fails; `report-write` only without a checked draft |
 | `forecast-verify` | 9:00 PM | read the NOHRSC grid ending 12Z today (published ~7:30 PM), then score yesterday's 1d forecast from each edition (7:00, 8:15, 2:40) against observations → `verification`; re-score the date a week before that (NOHRSC re-read) | — |
 | `skill-learn` | 2:00 AM nightly | rebuild `skill` from `verification` + `forecast_hourly`; refit `snow_ratio`; re-choose each mountain's method (`method_gate`) | — |
 | `knowledge-review` | Monday 3:00 AM | gather the week's evidence (days D − 8 … D − 2, the days scored since the last review) → `knowledge-propose` → validate → proposed `knowledge` / `config_change` rows; skipped without skill cells or misses, or when agents are off | `knowledge-propose` |
@@ -427,7 +427,11 @@ calls are logged in `agent_call` with no `run_id`.
 Calls run on the owner's Claude subscription, not a metered API key, so there is
 no per-token bill and no workspace spend limit; usage counts against the
 subscription's limits. A rate-limited call fails like any other failed call:
-the report job fails and the published edition stays.
+the report job fails and the published edition stays. A subscription usage
+limit returns a result with `is_error` set and subtype `success`; the failed
+call's reason (in `run.error`, the log, and the alert) is the CLI's text, for
+example "You've hit your weekly limit · resets Dec 3, 4pm", not the subtype.
+With no edition published, the Signal post has nothing to send (J48).
 
 The in-app limit is a **daily call cap** (`HAZELST_AGENT_DAILY_CALLS`, default
 10): `agents/client.py` counts today's `agent_call` rows (America/New_York)

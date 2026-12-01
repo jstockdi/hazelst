@@ -39,6 +39,7 @@ log = logging.getLogger("hazelst.agents")
 CALL_TIMEOUT_S = 600.0
 MAX_TURNS = 5
 STDERR_TAIL = 20
+REASON_CHARS = 300  # of a failed call's reason in the exception, run.error, and the log
 
 CallStatus = Literal["ok", "error", "invalid"]
 
@@ -299,16 +300,22 @@ class AgentClient:
         output: str | None
         errors: list[str] | None = None
         parsed: T | None = None
+        reason: str | None = None
         try:
             response = backend.run(request)
         except Exception as exc:
             status, output, subtype = "error", self._scrub(f"{type(exc).__name__}: {exc}"), None
+            reason = output
         else:
             subtype = response.subtype
             if response.is_error or response.subtype != "success":
                 status = "error"
                 detail = list(response.errors) or [response.result_text or ""]
                 output = json.dumps({"errors": detail}, ensure_ascii=False)
+                # An is_error result keeps subtype "success"; the reason is in its text
+                # (a usage limit reads "You've hit your weekly limit · resets …").
+                said = "; ".join(d for d in detail if d)
+                reason = self._scrub(said)[:REASON_CHARS] if said else subtype
             else:
                 try:
                     parsed = output_model.model_validate(response.structured_output)
@@ -318,6 +325,7 @@ class AgentClient:
                     errors = [
                         f"{'.'.join(str(p) for p in e['loc'])}: {e['msg']}" for e in exc.errors()
                     ]
+                    reason = "; ".join(errors)[:REASON_CHARS]
                 else:
                     status = "ok"
                     output = parsed.model_dump_json()
@@ -343,7 +351,7 @@ class AgentClient:
         )
         if parsed is None:
             raise AgentCallFailed(
-                f"{role} call {call_id} {status}: {subtype or output}",
+                f"{role} call {call_id} {status}: {reason}",
                 call_id=call_id,
                 status=status,
             )
