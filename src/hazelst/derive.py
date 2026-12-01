@@ -373,11 +373,20 @@ def derive(
 
 
 def latest_ingest_run(conn: sqlite3.Connection, before: datetime | None = None) -> int | None:
-    """The newest `ingest-forecast` run that finished ok (optionally started before `before`)."""
-    sql = "SELECT id FROM run WHERE kind = 'ingest-forecast' AND status = 'ok'"
+    """The newest `ingest-forecast` run that finished ok and stored forecast hours
+    (optionally started before `before`).
+
+    A run whose Open-Meteo fetches all failed still finishes ok when NWS answered; it
+    has no `forecast_hourly` rows, so a report is built from the run before it.
+    """
+    sql = (
+        "SELECT r.id FROM run r WHERE r.kind = 'ingest-forecast' AND r.status = 'ok'"
+        " AND EXISTS (SELECT 1 FROM fetch f JOIN forecast_hourly h ON h.fetch_id = f.id"
+        " WHERE f.run_id = r.id)"
+    )
     params: list[str] = []
     if before is not None:
-        sql += " AND started_at <= ?"
+        sql += " AND r.started_at <= ?"
         params.append(before.astimezone(UTC).isoformat(timespec="seconds"))
     row = conn.execute(sql + " ORDER BY id DESC LIMIT 1", params).fetchone()
     return None if row is None else int(row[0])

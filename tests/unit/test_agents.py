@@ -275,6 +275,22 @@ def test_error_results_fail_and_log(
     assert (row["status"], row["result_subtype"]) == ("error", subtype)
 
 
+def test_error_result_reason_is_its_text(conn: sqlite3.Connection) -> None:
+    # J48: a usage limit comes back as is_error with subtype "success".
+    limit = "You've hit your weekly limit · resets Dec 3, 4pm (America/New_York)"
+    response = AgentResponse("success", True, None, result_text=limit)
+    client = make_client(conn, StubBackend({"report-write": response}))
+    with pytest.raises(AgentCallFailed, match=r"call 1 error: You've hit your weekly limit"):
+        client.call("report-write", system_prompt="p", data={}, output_model=ReportDraft)
+
+
+def test_error_result_without_text_reports_its_subtype(conn: sqlite3.Connection) -> None:
+    response = AgentResponse("error_max_turns", True, None)
+    client = make_client(conn, StubBackend({"report-write": response}))
+    with pytest.raises(AgentCallFailed, match=r"call 1 error: error_max_turns$"):
+        client.call("report-write", system_prompt="p", data={}, output_model=ReportDraft)
+
+
 def test_invalid_output_is_logged_with_errors(conn: sqlite3.Connection) -> None:
     bad = DRAFT.model_dump(mode="json")
     del bad["storm"]
@@ -282,6 +298,7 @@ def test_invalid_output_is_logged_with_errors(conn: sqlite3.Connection) -> None:
     with pytest.raises(AgentCallFailed) as exc:
         client.call("report-write", system_prompt="p", data={}, output_model=ReportDraft)
     assert exc.value.status == "invalid"
+    assert "invalid: storm:" in str(exc.value)
     (row,) = rows(conn)
     assert row["status"] == "invalid"
     assert json.loads(row["output"]) == bad

@@ -413,3 +413,31 @@ def test_load_derive_store_from_ingest(tmp_path: Path) -> None:
     ).fetchone()
     assert row[0] in {"snow", "ice", "rain", "mix", "dry"}
     assert isinstance(json.loads(row[1]), list)
+
+
+def test_latest_ingest_run_skips_a_run_without_forecast_hours(tmp_path: Path) -> None:
+    # J48: Open-Meteo answered 503 at 8:41, NWS answered, so the 8:10 ingest finished ok
+    # with no forecast rows; the 0815 edition must be built from the 6:45 run instead.
+    conn = db.connect(tmp_path / "h.db")
+    db.migrate(conn)
+    conn.execute("PRAGMA foreign_keys = OFF")  # no mountain roster needed here
+    conn.executemany(
+        "INSERT INTO run (id, kind, for_date, started_at, status) VALUES (?, ?, ?, ?, ?)",
+        [
+            (1, "ingest-forecast", "2026-12-01", "2026-12-01T11:45:00+00:00", "ok"),
+            (2, "ingest-forecast", "2026-12-01", "2026-12-01T13:10:00+00:00", "ok"),
+            (3, "ingest-forecast", "2026-12-01", "2026-12-01T13:20:00+00:00", "failed"),
+        ],
+    )
+    conn.executemany(
+        "INSERT INTO fetch (id, run_id, source) VALUES (?, ?, ?)",
+        [(10, 1, "open_meteo"), (20, 2, "nws"), (30, 3, "open_meteo")],
+    )
+    conn.executemany(
+        "INSERT INTO forecast_hourly (fetch_id, mountain, model, elevation, valid_at)"
+        " VALUES (?, 'killington', 'gfs_global', 'summit', '2026-12-01T12:00:00+00:00')",
+        [(10,), (30,)],
+    )
+    assert derive.latest_ingest_run(conn) == 1
+    assert derive.latest_ingest_run(conn, before=datetime(2026, 12, 1, 11, tzinfo=UTC)) is None
+    conn.close()
