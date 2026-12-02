@@ -350,11 +350,18 @@ About 1.6 GB per 170-day season. No pruning; the history is the point.
 109 B/row (`WITHOUT ROWID`, no second key copy), 1.5 MB, plus 0.08 MB of raw
 bodies: 4.8 MB/day at three ingests, about 0.8 GB per season, so about 2.4 GB
 per season in all. Rows follow decisions row 31 (from 6 AM local on the ingest
-date). The database was 1.03 GB on 2026-11-28, and the weekly copies share its 9.8 GB
+date). The database was 1.03 GB on 2026-11-28, and the weekly copies share its
 volume. The backup job prunes only after a new copy is complete, so at its peak
-the volume holds the database and five copies, which reach 9.8 GB at about
-1.8 GB each: around 20 January 2027 at this rate (about 10 February without
-J40). The volume has to grow, or fewer copies be kept, before then.
+the volume holds the database and five copies. On the original 10 GB volume that
+peak would have filled it around 20 January 2027.
+
+J49 grew `lv-hazelst` online to 40 GB on 2026-12-01 (40.3 GB usable by the
+container). Measured on frank that day: the database was 1.09 GB and grew about
+20 MB/day (1,041 MB on 2026-11-29 to 1,086 MB on 2026-12-01; more than the
+14 MB/day above, as verification and observation rows add to it). At that rate
+the backup peak (the database, a new copy, and four older ones, about
+6 × size − 1.4 GB) is about 21 GB in mid-April 2027 and fills the volume around
+September 2027. Grow it again, or keep fewer copies, before the 2027–28 season.
 
 ## Backup
 
