@@ -177,6 +177,7 @@ def test_call_logs_every_field(conn: sqlite3.Connection) -> None:
         "status": "ok",
         "result_subtype": "success",
         "check_errors": None,
+        "auth": "primary",
     }
 
 
@@ -413,3 +414,117 @@ def test_cli_smoke_skips_when_disabled(
     assert cli.main(["agents", "calls"]) == 0
     out = json.loads(capsys.readouterr().out)
     assert out["calls"] == [] and out["daily_cap"] == 10
+
+
+# --- fallback credential (J51) ---------------------------------------------------------
+
+LIMIT = AgentResponse(
+    "success",
+    True,
+    None,
+    result_text="You've hit your weekly limit · resets Dec 3, 4pm (America/New_York)",
+)
+
+
+def by_auth(primary: Any, fallback: Any) -> Any:
+    return lambda request: primary if request.auth == "primary" else fallback
+
+
+def test_usage_limit_falls_back_once(conn: sqlite3.Connection) -> None:
+    backend = StubBackend({"report-write": by_auth(LIMIT, DRAFT)})
+    client = make_client(conn, backend, claude_fallback_token=SecretStr("fb-secret"))
+    result = client.call("report-write", system_prompt="p", data={}, output_model=ReportDraft)
+    assert result.output == DRAFT
+    assert [r.auth for r in backend.requests] == ["primary", "fallback"]
+    assert [(r["status"], r["auth"]) for r in rows(conn)] == [
+        ("error", "primary"),
+        ("ok", "fallback"),
+    ]
+    assert result.call_id == rows(conn)[1]["id"]
+
+
+@pytest.mark.parametrize(
+    "text", ["Invalid API key · Please run /login", "OAuth token has expired", "API Error: 401"]
+)
+def test_authentication_failure_falls_back(conn: sqlite3.Connection, text: str) -> None:
+    failed = AgentResponse("success", True, None, result_text=text)
+    backend = StubBackend({"report-write": by_auth(failed, DRAFT)})
+    client = make_client(conn, backend, claude_fallback_token=SecretStr("fb"))
+    client.call("report-write", system_prompt="p", data={}, output_model=ReportDraft)
+    assert [r.auth for r in backend.requests] == ["primary", "fallback"]
+
+
+def test_no_fallback_without_a_fallback_token(conn: sqlite3.Connection) -> None:
+    backend = StubBackend({"report-write": by_auth(LIMIT, DRAFT)})
+    client = make_client(conn, backend)
+    with pytest.raises(AgentCallFailed, match="weekly limit") as exc:
+        client.call("report-write", system_prompt="p", data={}, output_model=ReportDraft)
+    assert exc.value.fallback is True
+    assert len(backend.requests) == 1
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        AgentResponse("error_max_turns", True, None),
+        {"headline": "no storm field"},  # invalid output
+    ],
+)
+def test_other_failures_do_not_fall_back(conn: sqlite3.Connection, reply: Any) -> None:
+    backend = StubBackend({"report-write": by_auth(reply, DRAFT)})
+    client = make_client(conn, backend, claude_fallback_token=SecretStr("fb"))
+    with pytest.raises(AgentCallFailed):
+        client.call("report-write", system_prompt="p", data={}, output_model=ReportDraft)
+    assert len(backend.requests) == 1
+
+
+def test_failed_fallback_reports_both_reasons(conn: sqlite3.Connection) -> None:
+    other = AgentResponse("success", True, None, result_text="You've hit your 5-hour limit")
+    backend = StubBackend({"report-write": by_auth(LIMIT, other)})
+    client = make_client(conn, backend, claude_fallback_token=SecretStr("fb"))
+    with pytest.raises(AgentCallFailed) as exc:
+        client.call("report-write", system_prompt="p", data={}, output_model=ReportDraft)
+    message = str(exc.value)
+    assert message.startswith("report-write call 2 error: You've hit your 5-hour limit")
+    assert "(fallback, after report-write call 1 error: You've hit your weekly limit" in message
+    assert exc.value.fallback is False
+    assert len(rows(conn)) == 2
+
+
+def test_no_fallback_at_the_daily_cap(conn: sqlite3.Connection) -> None:
+    backend = StubBackend({"report-write": by_auth(LIMIT, DRAFT)})
+    client = make_client(conn, backend, claude_fallback_token=SecretStr("fb"), agent_daily_calls=1)
+    with pytest.raises(AgentCallFailed, match="weekly limit"):
+        client.call("report-write", system_prompt="p", data={}, output_model=ReportDraft)
+    assert len(backend.requests) == 1
+
+
+def test_fallback_token_is_scrubbed(conn: sqlite3.Connection) -> None:
+    backend = StubBackend({"report-write": by_auth(LIMIT, RuntimeError("bad fb-secret"))})
+    client = make_client(conn, backend, claude_fallback_token=SecretStr("fb-secret"))
+    with pytest.raises(AgentCallFailed) as exc:
+        client.call("report-write", system_prompt="p", data={}, output_model=ReportDraft)
+    assert "fb-secret" not in str(exc.value)
+    assert all("fb-secret" not in (r["output"] or "") for r in rows(conn))
+
+
+def test_credential_env_by_auth_and_prefix() -> None:
+    backend = SdkBackend(SecretStr("sk-ant-oat01-primary"), SecretStr("sk-ant-oat01-second"))
+    assert backend.credential_env("primary") == {"CLAUDE_CODE_OAUTH_TOKEN": "sk-ant-oat01-primary"}
+    assert backend.credential_env("fallback") == {"CLAUDE_CODE_OAUTH_TOKEN": "sk-ant-oat01-second"}
+    keyed = SdkBackend(SecretStr("t"), SecretStr("sk-ant-api03-key"))
+    assert keyed.credential_env("fallback") == {
+        "ANTHROPIC_API_KEY": "sk-ant-api03-key",
+        "CLAUDE_CODE_OAUTH_TOKEN": "",
+    }
+    with pytest.raises(AgentUnavailable, match="HAZELST_CLAUDE_FALLBACK_TOKEN"):
+        SdkBackend(SecretStr("t")).credential_env("fallback")
+
+
+def test_fallback_token_from_env_is_never_printed() -> None:
+    s = config.settings_from_env({"HAZELST_CLAUDE_FALLBACK_TOKEN": " fb-secret \n"})
+    assert s.claude_fallback_token is not None
+    assert s.claude_fallback_token.get_secret_value() == "fb-secret"
+    assert s.public_dict()["claude_fallback_token"] == "set"
+    assert "fb-secret" not in json.dumps(s.public_dict())
+    assert config.settings_from_env({}).public_dict()["claude_fallback_token"] == "unset"

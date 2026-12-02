@@ -20,7 +20,7 @@ follows the same contract as `mixtape` and `bcl`.
 | File | Change |
 |------|--------|
 | `projects/hazelst/compose.yml` | New stack (below) |
-| `projects/hazelst/secrets.enc.env` | SOPS-encrypted `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`); decrypted at deploy to git-ignored `hazelst.env` (mode 600) |
+| `projects/hazelst/secrets.enc.env` | SOPS-encrypted `CLAUDE_CODE_OAUTH_TOKEN` (from `claude setup-token`) and, since J51, `HAZELST_CLAUDE_FALLBACK_TOKEN` (a second token or an API key, used after a usage limit or an auth failure); decrypted at deploy to git-ignored `hazelst.env` (mode 600) |
 | `platform/Caddyfile` | `http://hazelst.thmxtp.com { reverse_proxy hazelst:8080 }` |
 | `platform/cloudflared/config.yml` | Ingress rule `hostname: hazelst.thmxtp.com` → `http://caddy:80`, above the catch-all |
 | `systemd/frank-hazelst.service` | Boot supervision, same shape as the other stacks |
@@ -95,7 +95,15 @@ services:
 ```
 
 `ANTHROPIC_API_KEY` must not appear in `hazelst.env` or `environment`: the
-Claude CLI prefers it over the token. The Claude CLI writes ~32 KB of config
+Claude CLI prefers it over the token. An API key used as the fallback goes in
+`HAZELST_CLAUDE_FALLBACK_TOKEN`; the app passes it to the fallback call only.
+
+**Rotate or add a Claude credential.** In the frank repo,
+`sops projects/hazelst/secrets.enc.env` and set `CLAUDE_CODE_OAUTH_TOKEN` or
+`HAZELST_CLAUDE_FALLBACK_TOKEN`; merge the change as a frank PR; on frank,
+`git pull --ff-only`, re-decrypt to `hazelst.env` (the `sops -d` line under
+First deploy), and `make deploy STACK=hazelst`. `hazelst config` shows each as
+`set` or `unset`, never the value. The Claude CLI writes ~32 KB of config
 files under `HOME` per call; `/tmp` is a tmpfs, so nothing persists and the root
 filesystem stays read-only (verified in the J01 spike).
 

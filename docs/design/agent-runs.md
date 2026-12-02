@@ -210,6 +210,13 @@ Verified by the J01 spike ([spikes/agent_sdk/](../../spikes/agent_sdk/README.md)
   in the environment. Usage counts against the owner's Claude subscription.
   `ANTHROPIC_API_KEY` must not be set in the container: the CLI prefers it over
   the token.
+- Fallback (J51, decisions row 43): `HAZELST_CLAUDE_FALLBACK_TOKEN`, optional, is a
+  second `claude setup-token` token or an API key (`sk-ant-api…`, passed to that
+  call alone as `ANTHROPIC_API_KEY`). A primary call that fails with a usage limit
+  or an authentication error (`agents/client.py`, `FALLBACK_WHEN`) is made once
+  more with it, if the daily call cap allows. Each attempt is an `agent_call` row
+  with `auth` = `primary` or `fallback`; the log has an `agent_fallback` event.
+  Other failures (invalid output, max turns, a timeout) are not retried this way.
 - `ClaudeAgentOptions` for every role:
 
   | Option | Value | Why |
@@ -431,7 +438,9 @@ the report job fails and the published edition stays. A subscription usage
 limit returns a result with `is_error` set and subtype `success`; the failed
 call's reason (in `run.error`, the log, and the alert) is the CLI's text, for
 example "You've hit your weekly limit · resets Dec 3, 4pm", not the subtype.
-With no edition published, the Signal post has nothing to send (J48).
+With no edition published, the Signal post has nothing to send (J48). Since J51
+a usage limit on the primary token falls back to `HAZELST_CLAUDE_FALLBACK_TOKEN`
+when it is set (see Call conventions).
 
 The in-app limit is a **daily call cap** (`HAZELST_AGENT_DAILY_CALLS`, default
 10): `agents/client.py` counts today's `agent_call` rows (America/New_York)
