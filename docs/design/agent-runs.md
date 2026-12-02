@@ -450,7 +450,9 @@ when it is set (see Call conventions).
 
 The in-app limit is a **daily call cap** (`HAZELST_AGENT_DAILY_CALLS`, default
 10): `agents/client.py` counts today's `agent_call` rows (America/New_York)
-before each call and, at the cap, skips the call; the report job fails. A
+before each call and, at the cap, skips the call; the report job fails. A call
+refused before the model ran (an error result reporting 0 input and 0 output
+tokens, such as a usage limit) does not count (J52); one that raised still does. A
 normal day uses 1–2 calls (`report-write`, an occasional `report-revise`, and
 `report-revise` rounds in a refresh only when its check fails; at most 4 per
 edition);

@@ -268,9 +268,17 @@ class AgentClient:
         self._clock = clock
 
     def calls_today(self) -> int:
+        """Today's calls that count toward the daily cap (America/New_York day).
+
+        A call refused before the model ran (an error result reporting 0 input and 0
+        output tokens, such as a subscription usage limit) used nothing and does not
+        count, so a morning of refused retries cannot use up the cap (J52). A call that
+        raised has no usage and still counts.
+        """
         start, end = day_bounds_utc(self._clock())
         row = self._conn.execute(
-            "SELECT count(*) FROM agent_call WHERE created_at >= ? AND created_at < ?",
+            "SELECT count(*) FROM agent_call WHERE created_at >= ? AND created_at < ?"
+            " AND NOT (status = 'error' AND input_tokens IS 0 AND output_tokens IS 0)",
             (start, end),
         ).fetchone()
         return int(row[0])
