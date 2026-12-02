@@ -17,12 +17,13 @@ import hashlib
 import json
 import logging
 import os
+import re
 import shutil
 import sqlite3
 import tempfile
 import time
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from datetime import time as dtime
 from typing import Any, Literal, Protocol
@@ -40,6 +41,15 @@ CALL_TIMEOUT_S = 600.0
 MAX_TURNS = 5
 STDERR_TAIL = 20
 REASON_CHARS = 300  # of a failed call's reason in the exception, run.error, and the log
+# A failed primary call whose reason matches is tried once with the fallback credential:
+# a subscription usage limit ("You've hit your weekly limit") or an authentication failure.
+FALLBACK_WHEN = re.compile(
+    r"\blimit\b|\b(401|403|429)\b|oauth|authenticat|unauthori[sz]ed|credential|api key|/login",
+    re.IGNORECASE,
+)
+API_KEY_PREFIX = "sk-ant-api"
+
+Auth = Literal["primary", "fallback"]
 
 CallStatus = Literal["ok", "error", "invalid"]
 
@@ -58,10 +68,13 @@ class AgentUnavailable(AgentError):
 class AgentCallFailed(AgentError):
     """The call was attempted and logged, but produced no valid output."""
 
-    def __init__(self, message: str, *, call_id: int, status: CallStatus) -> None:
+    def __init__(
+        self, message: str, *, call_id: int, status: CallStatus, fallback: bool = False
+    ) -> None:
         super().__init__(message)
         self.call_id = call_id
         self.status = status
+        self.fallback = fallback  # the failure may not recur with the fallback credential
 
 
 @dataclass(frozen=True)
@@ -73,6 +86,7 @@ class AgentRequest:
     prompt: str
     output_schema: dict[str, Any]
     timeout_s: float = CALL_TIMEOUT_S
+    auth: Auth = "primary"
 
 
 @dataclass(frozen=True)
@@ -107,7 +121,7 @@ class AgentResult[T: BaseModel]:
 class SdkBackend:
     """Runs a call through `claude_agent_sdk.query` with the J01 options."""
 
-    def __init__(self, token: SecretStr | None) -> None:
+    def __init__(self, token: SecretStr | None, fallback: SecretStr | None = None) -> None:
         if token is None:
             raise AgentUnavailable("CLAUDE_CODE_OAUTH_TOKEN is not set")
         if os.environ.get("ANTHROPIC_API_KEY"):
@@ -116,7 +130,22 @@ class SdkBackend:
         import claude_agent_sdk
 
         self._token = token
+        self._fallback = fallback
         self.sdk_version: str = claude_agent_sdk.__version__
+
+    def credential_env(self, auth: Auth) -> dict[str, str]:
+        """The CLI's credential variables for one call.
+
+        The fallback may be a subscription token or an API key (by prefix). With an API
+        key the inherited subscription token is blanked, so only the key is offered.
+        """
+        secret = self._token if auth == "primary" else self._fallback
+        if secret is None:
+            raise AgentUnavailable("HAZELST_CLAUDE_FALLBACK_TOKEN is not set")
+        value = secret.get_secret_value()
+        if value.startswith(API_KEY_PREFIX):
+            return {"ANTHROPIC_API_KEY": value, "CLAUDE_CODE_OAUTH_TOKEN": ""}
+        return {"CLAUDE_CODE_OAUTH_TOKEN": value}
 
     def options(self, request: AgentRequest, home: str, stderr: Callable[[str], None]) -> Any:
         from claude_agent_sdk import ClaudeAgentOptions
@@ -137,7 +166,7 @@ class SdkBackend:
             cwd=home,
             env={
                 "HOME": home,
-                "CLAUDE_CODE_OAUTH_TOKEN": self._token.get_secret_value(),
+                **self.credential_env(request.auth),
                 "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
                 "DISABLE_AUTOUPDATER": "1",
                 "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
@@ -247,15 +276,17 @@ class AgentClient:
         return int(row[0])
 
     def _scrub(self, text: str) -> str:
-        """Remove the token from text that is about to be stored or logged."""
-        token = self._settings.claude_token
-        if token is not None and token.get_secret_value():
-            text = text.replace(token.get_secret_value(), "[token]")
+        """Remove the credentials from text that is about to be stored or logged."""
+        for secret in (self._settings.claude_token, self._settings.claude_fallback_token):
+            if secret is not None and secret.get_secret_value():
+                text = text.replace(secret.get_secret_value(), "[token]")
         return text
 
     def _ensure_backend(self) -> Backend:
         if self._backend is None:
-            self._backend = SdkBackend(self._settings.claude_token)
+            self._backend = SdkBackend(
+                self._settings.claude_token, self._settings.claude_fallback_token
+            )
         return self._backend
 
     def call[T: BaseModel](
@@ -270,7 +301,10 @@ class AgentClient:
         """Run one role call and return its validated output.
 
         Raises `AgentUnavailable` when the call is not attempted and
-        `AgentCallFailed` when it was attempted (and logged) but failed.
+        `AgentCallFailed` when it was attempted (and logged) but failed. A primary call
+        that hit a usage limit or failed to authenticate is tried once more with the
+        fallback credential when one is set and the daily cap allows; each attempt is
+        its own `agent_call` row.
         """
         if role not in AGENT_ROLES:
             raise ValueError(f"unknown role {role!r}")
@@ -292,7 +326,36 @@ class AgentClient:
             prompt=prompt,
             output_schema=output_format(output_model)["schema"],
         )
+        try:
+            return self._attempt(backend, request, output_model, run_id)
+        except AgentCallFailed as primary:
+            if not primary.fallback or self._settings.claude_fallback_token is None:
+                raise
+            if self.calls_today() >= cap:
+                raise
+            log.warning(
+                json.dumps({"event": "agent_fallback", "role": role, "after": str(primary)})
+            )
+            try:
+                return self._attempt(
+                    backend, replace(request, auth="fallback"), output_model, run_id
+                )
+            except AgentCallFailed as second:
+                raise AgentCallFailed(
+                    f"{second} (fallback, after {primary})",
+                    call_id=second.call_id,
+                    status=second.status,
+                ) from primary
 
+    def _attempt[T: BaseModel](
+        self,
+        backend: Backend,
+        request: AgentRequest,
+        output_model: type[T],
+        run_id: int | None,
+    ) -> AgentResult[T]:
+        """One logged call with the request's credential."""
+        role, system_prompt, prompt = request.role, request.system_prompt, request.prompt
         created_at = self._clock().astimezone(UTC).isoformat(timespec="seconds")
         started = time.monotonic()
         response: AgentResponse | None = None
@@ -335,8 +398,9 @@ class AgentClient:
         call_id = self._log(
             run_id=run_id,
             role=role,
-            model=role_cfg.model,
-            effort=role_cfg.effort,
+            model=request.model,
+            effort=request.effort,
+            auth=request.auth,
             sdk_version=backend.sdk_version,
             system_prompt=system_prompt,
             prompt=prompt,
@@ -354,6 +418,11 @@ class AgentClient:
                 f"{role} call {call_id} {status}: {reason}",
                 call_id=call_id,
                 status=status,
+                fallback=(
+                    request.auth == "primary"
+                    and status == "error"
+                    and FALLBACK_WHEN.search(reason or "") is not None
+                ),
             )
         return AgentResult(call_id=call_id, output=parsed)
 
@@ -364,6 +433,7 @@ class AgentClient:
         role: str,
         model: str,
         effort: str,
+        auth: Auth,
         sdk_version: str,
         system_prompt: str,
         prompt: str,
@@ -387,8 +457,8 @@ class AgentClient:
             INSERT INTO agent_call (run_id, role, model, effort, sdk_version, prompt_sha,
                                     input_sha, input, output, input_tokens, output_tokens,
                                     cache_read_tokens, cache_write_tokens, cost_usd_est, ms,
-                                    created_at, status, result_subtype, check_errors)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                                    created_at, status, result_subtype, check_errors, auth)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 run_id,
@@ -410,6 +480,7 @@ class AgentClient:
                 status,
                 subtype,
                 json.dumps(errors) if errors is not None else None,
+                auth,
             ),
         )
         assert cur.lastrowid is not None
@@ -422,6 +493,7 @@ class AgentClient:
                     "role": role,
                     "model": model,
                     "effort": effort,
+                    "auth": auth,
                     "status": status,
                     "subtype": subtype,
                     **tokens,

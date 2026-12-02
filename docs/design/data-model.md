@@ -195,7 +195,8 @@ CREATE TABLE agent_call (
   ms INT, created_at TEXT,                  -- created_at drives the daily call cap
   status TEXT,                              -- ok | error | invalid
   result_subtype TEXT,                      -- ResultMessage.subtype (success | error_max_turns | ...)
-  check_errors JSON
+  check_errors JSON,
+  auth TEXT                                 -- migration 0011 (J51): primary | fallback (NULL before J51)
 );
 CREATE TABLE signal_post (                  -- migration 0010 (J46): one row per message to the Signal group
   id INTEGER PRIMARY KEY,

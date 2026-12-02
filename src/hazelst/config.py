@@ -133,6 +133,9 @@ class Settings(BaseModel):
     agent_daily_calls: int = Field(default=10, ge=0)
     agent_roles: dict[str, AgentRole] = Field(default_factory=lambda: dict(DEFAULT_AGENT_ROLES))
     claude_token: SecretStr | None = None
+    # Tried once when the primary token hits a usage limit or fails to authenticate (J51):
+    # another subscription token, or an API key (`sk-ant-api…`).
+    claude_fallback_token: SecretStr | None = None
 
     @field_validator("agent_roles")
     @classmethod
@@ -156,8 +159,9 @@ class Settings(BaseModel):
 
     def public_dict(self) -> dict[str, Any]:
         """Settings safe to print or log: the token is reported as set or unset."""
-        data = self.model_dump(mode="json", exclude={"claude_token"})
+        data = self.model_dump(mode="json", exclude={"claude_token", "claude_fallback_token"})
         data["claude_token"] = "set" if self.claude_token is not None else "unset"
+        data["claude_fallback_token"] = "set" if self.claude_fallback_token is not None else "unset"
         return data
 
 
@@ -232,6 +236,9 @@ def settings_from_env(env: Mapping[str, str] | None = None) -> Settings:
     token = env.get("CLAUDE_CODE_OAUTH_TOKEN", "").strip()
     if token:
         values["claude_token"] = SecretStr(token)
+    fallback = env.get("HAZELST_CLAUDE_FALLBACK_TOKEN", "").strip()
+    if fallback:
+        values["claude_fallback_token"] = SecretStr(fallback)
     try:
         return Settings(**values)
     except ValueError as exc:

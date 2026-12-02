@@ -219,6 +219,9 @@ def recorded() -> list[base.Fetched]:
 @pytest.fixture
 def cfg(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> config.Config:
     monkeypatch.setattr(jobs, "clock", lambda: datetime(2026, 11, 26, 12, 0, tzinfo=UTC))
+    # Stamp the replayed fetches at the recording's time: from Dec 2, 2026 the real clock
+    # passes the recorded ECMWF data's end, and the run time would be estimated from it.
+    monkeypatch.setattr(base, "utc_now", lambda: "2026-11-26T12:00:00+00:00")
     c = report_config(monkeypatch, tmp_path / "h.db")
     jobs.run_job(c, "ingest-forecast", DAY, client=replay_client(recorded()))
     return c
