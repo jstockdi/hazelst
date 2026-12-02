@@ -528,3 +528,36 @@ def test_fallback_token_from_env_is_never_printed() -> None:
     assert s.public_dict()["claude_fallback_token"] == "set"
     assert "fb-secret" not in json.dumps(s.public_dict())
     assert config.settings_from_env({}).public_dict()["claude_fallback_token"] == "unset"
+
+
+# --- daily cap (J52) ----------------------------------------------------------------------
+
+
+def test_refused_calls_do_not_count_toward_cap(conn: sqlite3.Connection) -> None:
+    refused = AgentResponse(
+        "success",
+        True,
+        None,
+        result_text="You've hit your weekly limit · resets Dec 3, 4pm (America/New_York)",
+        usage={"input_tokens": 0, "output_tokens": 0},
+    )
+    backend = StubBackend({"report-write": [refused, refused, DRAFT]})
+    client = make_client(conn, backend, agent_daily_calls=1)
+    for _ in range(2):
+        with pytest.raises(AgentCallFailed):
+            client.call("report-write", system_prompt="p", data={}, output_model=ReportDraft)
+    assert client.calls_today() == 0
+    client.call("report-write", system_prompt="p", data={}, output_model=ReportDraft)
+    assert client.calls_today() == 1
+    assert len(rows(conn)) == 3
+
+
+def test_error_with_usage_counts_toward_cap(conn: sqlite3.Connection) -> None:
+    used = AgentResponse(
+        "error_max_turns", True, None, usage={"input_tokens": 900, "output_tokens": 0}
+    )
+    client = make_client(conn, StubBackend({"report-write": used}), agent_daily_calls=1)
+    with pytest.raises(AgentCallFailed):
+        client.call("report-write", system_prompt="p", data={}, output_model=ReportDraft)
+    with pytest.raises(AgentUnavailable, match="cap"):
+        client.call("report-write", system_prompt="p", data={}, output_model=ReportDraft)
