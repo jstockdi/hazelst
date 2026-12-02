@@ -134,9 +134,10 @@ The sidecar needs HTTPS egress to Signal's hosts only (`chat.signal.org`,
   has no `sqlite3` CLI) writes `/srv/hazelst/backups/hazelst-<date>.db` through a
   `.partial` file and a rename, then keeps the newest 4 (decisions row 31). Run
   one by hand with `docker exec hazelst hazelst run backup` (it prunes the same
-  way). The copies share the 10 GB LV with the live database; an off-host copy
-  belongs to the frank backup set (frank doc 03 §7), not yet built. Growth is
-  about 14 MB/day (data-model.md, Size); a full copy was 523 MB on 2026-11-27.
+  way). The copies share the 40 GB LV with the live database; an off-host copy
+  belongs to the frank backup set (frank doc 03 §7), not yet built. Growth was
+  about 20 MB/day on 2026-12-01 (data-model.md, Size), when the database was
+  1.09 GB; at that rate the volume fills around September 2027.
   List the copies inside the container (`docker exec hazelst ls -l
   /data/backups`); the host path needs `sudo`.
 - **Alerts:** `/metrics` exports `hazelst_report_published_timestamp_seconds`,
@@ -336,7 +337,7 @@ The group is looked up again after a re-link. To move to another group, change
 
 ## Defaults
 
-Repo, image, hostname, exposure, storage (`lv-hazelst`, 10 GB at
+Repo, image, hostname, exposure, storage (`lv-hazelst`, 40 GB at
 `/srv/hazelst`), and the host-action bundle are in
 [technical-design.md §17](../design/technical-design.md).
 
@@ -347,7 +348,7 @@ All commands run on frank in `/opt/frank` (branch `main`).
 **First deploy** (done 2026-11-26, J18):
 
 ```bash
-sudo scripts/hazelst-storage.sh                    # lv-hazelst 10 GB at /srv/hazelst, 65532:65532, 0750
+sudo scripts/hazelst-storage.sh                    # lv-hazelst at /srv/hazelst (10 GB then; 40 GB since J49), 65532:65532, 0750
 (umask 077; sops -d projects/hazelst/secrets.enc.env > projects/hazelst/hazelst.env)
 make deploy STACK=hazelst
 sudo cp systemd/frank-hazelst.service /etc/systemd/system/
