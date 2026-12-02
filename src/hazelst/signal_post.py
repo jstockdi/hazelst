@@ -38,6 +38,11 @@ CUTOFFS = {"morning": dtime(10, 0), "afternoon": dtime(17, 0)}
 RETRY_AFTER = (timedelta(minutes=5), timedelta(minutes=10), timedelta(minutes=15))
 EXPIRES_AFTER = timedelta(minutes=45)
 
+# A morning post is queued before the 10:00 cutoff and given up 45 minutes later,
+# so by 11:00 today's morning row is final. With none by then, the post was missed.
+MORNING_DEADLINE = dtime(11, 0)
+FINAL = ("sent", "failed", "unknown")
+
 MOVED_IN = 2.0  # a day's amount moved this much
 CROSSED_IN = 1.0  # or crossed the any-new-snow line and moved this much
 ANY_SNOW_IN = learn.SNOW_DAY_IN
@@ -132,6 +137,18 @@ def _row(conn: sqlite3.Connection, day: date, kind: str) -> sqlite3.Row | None:
         "SELECT * FROM signal_post WHERE for_date = ? AND kind = ?", (day.isoformat(), kind)
     ).fetchone()
     return row
+
+
+def morning_missed(conn: sqlite3.Connection, now: datetime, timezone: str) -> bool:
+    """True from 11:00 local when today's morning post never reached a final status:
+    no row was queued (no scheduled edition published before 10:00), or it is still
+    pending or sending. A `failed` or `unknown` post is reported by
+    `hazelst_signal_post_failed` instead."""
+    local = now.astimezone(ZoneInfo(timezone))
+    if local.time() < MORNING_DEADLINE:
+        return False
+    row = _row(conn, local.date(), "morning")
+    return row is None or row["status"] not in FINAL
 
 
 def _afternoon_reasons(conn: sqlite3.Connection, day: date, report: Report) -> list[str] | str:

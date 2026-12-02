@@ -142,13 +142,19 @@ The sidecar needs HTTPS egress to Signal's hosts only (`chat.signal.org`,
   /data/backups`); the host path needs `sudo`.
 - **Alerts:** `/metrics` exports `hazelst_report_published_timestamp_seconds`,
   `hazelst_backup_last_success_timestamp_seconds`, and
-  `hazelst_report_job_failed`, read from the database at
-  scrape time, and `hazelst_signal_post_failed` (J46; no alert rule yet). frank's Prometheus (frank-monitoring, on `edge`) scrapes
+  `hazelst_report_job_failed`, `hazelst_signal_post_failed`, and
+  `hazelst_signal_post_missed` (only while Signal posting is on), read from the
+  database at scrape time. frank's Prometheus (frank-monitoring, on `edge`) scrapes
   `hazelst:8080` and evaluates `rules/hazelst.rules.yml`:
   `HazelstReportStale` (newest report older than 26 h for 15 min),
   `HazelstBackupStale` (newest backup older than 8 days for 30 min; backups are weekly),
   `HazelstReportFailed` (`hazelst_report_job_failed == 1`: the newest report
-  job published nothing; J33), and `HazelstScrapeDown` (`up == 0` for 10 min). Like frank's other rules they
+  job published nothing; J33),
+  `HazelstSignalPostFailed` (`hazelst_signal_post_failed == 1`: the newest
+  finished Signal post was given up or may not have arrived; J50),
+  `HazelstSignalPostMissed` (`hazelst_signal_post_missed == 1`: from 11:00 AM,
+  today's morning post was never queued or is still unsent; J50), and
+  `HazelstScrapeDown` (`up == 0` for 10 min). Like frank's other rules they
   surface in Prometheus `/alerts` and Grafana; no Alertmanager pages yet.
 - **Season backfill** (manual, once after the first deploy): loads the
   2025–26 season and rebuilds `skill`:
