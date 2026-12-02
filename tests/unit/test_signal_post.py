@@ -599,6 +599,43 @@ def test_metric_follows_the_newest_finished_post(queued: config.Config) -> None:
         assert f"hazelst_signal_post_failed {value}" in metrics(queued)
 
 
+def missed_metric(cfg: config.Config, now: datetime, monkeypatch: pytest.MonkeyPatch) -> str:
+    monkeypatch.setattr(web, "clock", lambda: now)
+    app = web.create_app(
+        cfg.settings.db_path,
+        registry=CollectorRegistry(),
+        signal_enabled=cfg.settings.signal_enabled,
+    )
+    text = TestClient(app).get("/metrics").text
+    found = [line for line in text.splitlines() if line.startswith("hazelst_signal_post_missed ")]
+    return found[0].split()[1] if found else "absent"
+
+
+def test_a_morning_with_no_post_is_missed_from_11(
+    cfg: config.Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert missed_metric(cfg, at(10, 59), monkeypatch) == "0.0"
+    assert missed_metric(cfg, at(11), monkeypatch) == "1.0"
+    assert missed_metric(cfg, at(11) + timedelta(days=1, hours=-1), monkeypatch) == "0.0"
+    assert missed_metric(disabled(cfg), at(11), monkeypatch) == "absent"
+
+
+def test_a_morning_post_still_unsent_at_11_is_missed(
+    queued: config.Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for status, value in (
+        ("pending", "1.0"),
+        ("sending", "1.0"),
+        ("sent", "0.0"),
+        ("failed", "0.0"),
+        ("unknown", "0.0"),
+    ):
+        conn = db.connect(queued.settings.db_path)
+        conn.execute("UPDATE signal_post SET status = ?", (status,))
+        conn.close()
+        assert missed_metric(queued, at(11), monkeypatch) == value, status
+
+
 def test_status_command(
     queued: config.Config, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:

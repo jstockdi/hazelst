@@ -143,7 +143,13 @@ queued and no row is written. No Claude call is involved.
   was `sending` may have delivered it. The row becomes `unknown` and is never sent
   again: a missed message is better than a duplicate.
 - A `failed` or `unknown` post logs `"step": "signal-post"` with its reason and
-  sets `hazelst_signal_post_failed`.
+  sets `hazelst_signal_post_failed` (frank alert `HazelstSignalPostFailed`).
+- **Missed morning post** (J50): from 11:00 AM, when today's morning row is
+  missing (no scheduled edition published before 10:00, so nothing was queued) or
+  still `pending` or `sending`, `hazelst_signal_post_missed` is 1 until midnight
+  (frank alert `HazelstSignalPostMissed`). By 11:00 a queued morning post is final:
+  it was queued before 10:00 and is given up 45 minutes after. The metric is
+  exported only while Signal posting is on.
 
 The sidecar (`sidecar/signal/shim.py`) keeps one `signal-cli jsonRpc` process
 receiving, so the linked device's queue drains. Received messages are dropped

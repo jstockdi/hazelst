@@ -6,7 +6,7 @@ import json
 import re
 import sqlite3
 from collections.abc import Callable, Iterator
-from datetime import date, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
@@ -25,7 +25,7 @@ from starlette.responses import HTMLResponse, JSONResponse, Response
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from hazelst import __version__, db, verify
+from hazelst import __version__, db, signal_post, verify
 from hazelst.config import TIMEZONE
 from hazelst.models import READ_STORED, BestBet, Narrative, ReportPayload
 from hazelst.render import page
@@ -73,16 +73,24 @@ LAST_SIGNAL_POST = (
 )
 
 
+def clock() -> datetime:
+    """Now, in UTC (patched in tests)."""
+    return datetime.now(UTC)
+
+
 class FreshnessCollector(Collector):
-    """Report and backup freshness, and the outcome of the last report job and the last
-    Signal post, read from the database at scrape time.
+    """Report and backup freshness, the outcome of the last report job and the last
+    Signal post, and whether today's morning post was missed, read from the database
+    at scrape time.
 
     frank's Prometheus alerts on these (report age > 26 h, a failed report job,
-    technical-design §13). A metric is omitted while its row does not exist yet.
+    a failed or missed Signal post; technical-design §13). A metric is omitted while
+    its row does not exist yet; the missed-post metric, while Signal posting is off.
     """
 
-    def __init__(self, db_path: Path) -> None:
+    def __init__(self, db_path: Path, signal_enabled: bool = False) -> None:
         self.db_path = db_path
+        self.signal_enabled = signal_enabled
 
     def collect(self) -> Iterator[GaugeMetricFamily]:
         try:
@@ -98,6 +106,7 @@ class FreshnessCollector(Collector):
             ).fetchone()[0]
             last_job = conn.execute(LAST_REPORT_JOB).fetchone()
             last_post = conn.execute(LAST_SIGNAL_POST).fetchone()
+            missed = self.signal_enabled and signal_post.morning_missed(conn, clock(), TIMEZONE)
         except sqlite3.Error:
             return
         finally:
@@ -129,6 +138,13 @@ class FreshnessCollector(Collector):
                 "1 when the newest finished Signal post was given up or its outcome is"
                 " unknown, else 0",
                 value=0.0 if last_post[0] == "sent" else 1.0,
+            )
+        if self.signal_enabled:
+            yield GaugeMetricFamily(
+                "hazelst_signal_post_missed",
+                "1 from 11:00 AM local when today's morning Signal post was never queued"
+                " or is still unsent, else 0",
+                value=1.0 if missed else 0.0,
             )
 
 
@@ -211,10 +227,12 @@ class PageCache:
         return self._items[key]
 
 
-def create_app(db_path: Path, registry: CollectorRegistry = REGISTRY) -> Starlette:
+def create_app(
+    db_path: Path, registry: CollectorRegistry = REGISTRY, signal_enabled: bool = False
+) -> Starlette:
     build = Info("hazelst_build", "Running hazelst build", registry=registry)
     build.info({"version": __version__, "code_version": db.code_version()})
-    registry.register(FreshnessCollector(db_path))
+    registry.register(FreshnessCollector(db_path, signal_enabled))
 
     async def health(request: Request) -> Response:
         healthy, body = health_status(db_path)

@@ -275,7 +275,10 @@ Summarized from [agent-runs.md](agent-runs.md):
   alert `HazelstReportStale` in frank's Prometheus), and so is a report job
   that published nothing (`hazelst_report_job_failed`, alert
   `HazelstReportFailed`; J33). `hazelst_signal_post_failed` is 1 when the newest
-  finished Signal post was given up or its outcome is unknown (J46).
+  finished Signal post was given up or its outcome is unknown (J46; alert
+  `HazelstSignalPostFailed`), and `hazelst_signal_post_missed` is 1 from 11:00 AM
+  when today's morning post was never queued or is still unsent (J50; alert
+  `HazelstSignalPostMissed`).
 
 ## 14. Security
 

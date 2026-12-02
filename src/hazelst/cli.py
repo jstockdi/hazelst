@@ -198,7 +198,7 @@ def _cmd_serve(args: argparse.Namespace) -> int:
         db.sync_mountains(conn, cfg.mountains)
     finally:
         conn.close()
-    app = web.create_app(cfg.settings.db_path)
+    app = web.create_app(cfg.settings.db_path, signal_enabled=cfg.settings.signal_enabled)
     background = None
     if cfg.settings.scheduler:
         from hazelst import scheduler
