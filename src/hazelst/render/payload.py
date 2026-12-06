@@ -9,6 +9,7 @@ from hazelst.config import Mountain
 from hazelst.models import (
     Accumulation,
     Forecast,
+    HourForecast,
     MountainReport,
     ReportPayload,
     VerificationSummary,
@@ -35,8 +36,10 @@ def build_payload(
     notes: Sequence[str] = (),
     verification: VerificationSummary | None = None,
     open_states: Mapping[str, MountainOpen] | None = None,
+    hourly: Mapping[str, Sequence[HourForecast]] | None = None,
 ) -> ReportPayload:
     alerts = alerts or {}
+    hourly = hourly or {}
     accumulation = accumulation or {}
     open_now = {m.key: (open_states or {}).get(m.key, MountainOpen()) for m in mountains}
     reports = [
@@ -53,6 +56,7 @@ def build_payload(
             forecast=forecast.mountain(m.key),
             accumulation=accumulation.get(m.key),
             alerts=sorted(set(alerts.get(m.key, []))),
+            hourly=list(hourly.get(m.key, [])),
         )
         for m in mountains
     ]

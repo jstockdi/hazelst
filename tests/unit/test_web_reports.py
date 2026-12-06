@@ -8,6 +8,7 @@ from prometheus_client import CollectorRegistry
 from starlette.testclient import TestClient
 
 from hazelst import db, web
+from hazelst.config import Webcam
 from hazelst.models import Narrative, ReportPayload
 from tests.pages import recorded_narrative, recorded_payload, sample_narrative, sample_payload
 
@@ -153,3 +154,13 @@ def test_page_renders_payload_from_a_newer_release(tmp_path: Path) -> None:
     assert client(path).get("/archive").status_code == 200
     with pytest.raises(ValueError, match="extra"):
         ReportPayload.model_validate(payload)
+
+
+def test_roster_webcams_reach_every_page(db_path: Path) -> None:
+    """J53: cams come from the roster at render time, so older pages get them too."""
+    cam = Webcam(name="Summit", youtube="Ab3_-9xYz0Q")
+    app = web.create_app(db_path, registry=CollectorRegistry(), webcams={"killington": (cam,)})
+    html = TestClient(app).get("/d/2026-11-26").text
+    assert 'data-panel="cam" data-m="killington"' in html
+    assert cam.embed_url.replace("&", "\\u0026") in html  # JSON in a script element
+    assert 'data-panel="cam"' not in client(db_path).get("/d/2026-11-26").text

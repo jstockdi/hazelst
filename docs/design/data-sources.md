@@ -9,7 +9,7 @@ All sources below are free and keyless (NWS requires a `User-Agent` header).
 
 | Source | Endpoint | Fields used | Feeds |
 |--------|----------|-------------|-------|
-| **Open-Meteo Forecast** | `api.open-meteo.com/v1/forecast` — one call per elevation for all mountains (comma-separated `latitude`/`longitude`/`elevation` in meters; response is a list); `precipitation_unit=inch`, `past_days=7` | Hourly `snowfall`, `precipitation`, `temperature_2m`, `wind_speed_10m`, `wind_gusts_10m`, `freezing_level_height`; pressure-level `wind_direction_850hPa`, `wind_speed_850hPa`, `temperature_850hPa`, `relative_humidity_850hPa`. `elevation=` set to summit, then base. Models: GFS global, ECMWF IFS 0.25°, GEM global (J34: the pure global models, not the `*_seamless` blends); a second call per elevation for the finer models (J29: ECMWF IFS 9 km, HRRR, HRDPS, NBM, AIFS; `snowfall`, `precipitation`, `temperature_2m`); then the precipitation-type fields (J40), collected only | 1d/3d/5d snow, ranges, temps, gusts, mixing, upslope tag; day-1 candidates (finer models) |
+| **Open-Meteo Forecast** | `api.open-meteo.com/v1/forecast` — one call per elevation for all mountains (comma-separated `latitude`/`longitude`/`elevation` in meters; response is a list); `precipitation_unit=inch`, `past_days=7` | Hourly `snowfall`, `precipitation`, `temperature_2m`, `wind_speed_10m`, `wind_gusts_10m`, `wind_direction_10m` (J53), `freezing_level_height`; pressure-level `wind_direction_850hPa`, `wind_speed_850hPa`, `temperature_850hPa`, `relative_humidity_850hPa`. `elevation=` set to summit, then base. Models: GFS global, ECMWF IFS 0.25°, GEM global (J34: the pure global models, not the `*_seamless` blends); a second call per elevation for the finer models (J29: ECMWF IFS 9 km, HRRR, HRDPS, NBM, AIFS; `snowfall`, `precipitation`, `temperature_2m`, and from J53 `wind_gusts_10m`, `wind_direction_10m`); then the precipitation-type fields (J40), collected only | 1d/3d/5d snow, ranges, temps, gusts, mixing, upslope tag; day-1 candidates (finer models); the page's hour-by-hour sheet (NBM, GFS where NBM has none; J53) |
 | **NWS gridpoint** | `api.weather.gov/gridpoints/{office}/{x},{y}` (grid from `/points/{lat},{lon}`, cached) | `snowfallAmount`, `iceAccumulation` (mm, ISO-8601 intervals, ~3 days), `windGust` | Cross-check of 1d/3d totals; ice |
 | **NWS alerts** | `api.weather.gov/alerts/active?point={lat},{lon}` | Event, headline, onset/expires | Cautions section |
 | **NWS Area Forecast Discussion** | `api.weather.gov/products/types/AFD/locations/{BTV,ALY,GYX}` | Key Messages + Discussion text | Narrative: storm type, timing, mixing, confidence |
@@ -25,6 +25,11 @@ All sources below are free and keyless (NWS requires a `User-Agent` header).
   `precipitation_unit=inch`. The same hourly variables are requested at summit
   and base. The raw response keeps every hour; `forecast_hourly` stores hours
   from 6 AM local on the ingest date onward (decisions row 31).
+- `wind_direction_10m` (J53) is degrees the wind blows from, stored in
+  `forecast_hourly.wd10`; rows from before J53 have NULL. Checked live
+  2026-12-06: every model in both calls serves it hourly (AIFS's gusts are
+  `undefined`), NBM's gusts and direction run hourly to the end of the
+  3-day call.
 - Units follow `hourly_units`, which normalize reads per variable: with these
   options `snowfall` and `precipitation` are inches, but `snow_depth` and
   `freezing_level_height` are **feet** (stored as inches and feet).
@@ -198,7 +203,8 @@ NULL). The same cells are filled at summit and base.
   (`ForecastApiResult.swift`, `calculateQueryWeight`). Per run: 72 before
   (2 × 24 global, 2 × 12 finer), 139.2 with these requests (2 × 33.6). Three
   runs a day: 216 before, 417.6 after, of 10,000 (600 a minute, 5,000 an
-  hour). Requests are sequential because the free API also limits concurrency
+  hour). J53's wind variables raise the forecast calls to 2 × 26.4 global and
+  2 × 20 finer: 160 a run, 480 a day. Requests are sequential because the free API also limits concurrency
   (`RateLimiter.swift`).
 
 **Grid elevation** (`model_grid`, `hazelst elevations model-grid`; reference
@@ -850,7 +856,8 @@ HRRR, HRDPS, and NBM come from Previous Runs `previous_day1` and only ECMWF
 
 Five finer models are collected at every `ingest-forecast` run, at summit
 and base, in one extra call per elevation (`models=` the five ids,
-`hourly=snowfall,precipitation,temperature_2m`, `past_days=1`,
+`hourly=snowfall,precipitation,temperature_2m,wind_gusts_10m,wind_direction_10m`
+(the wind from J53, for NBM's hours on the page), `past_days=1`,
 `forecast_days=3`); a failure of that call is reported in the ingest summary
 (`fine_errors`) and does not fail the run. Ids checked 2026-11-27 against
 each model's `meta.json` and a forecast request at Killington; the docs list

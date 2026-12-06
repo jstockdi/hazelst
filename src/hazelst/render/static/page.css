@@ -48,6 +48,41 @@ main{max-width:44rem;margin:0 auto;padding:0 10px 24px}
 .report h2{font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--mute);margin:14px 0 6px}
 .report p{margin:0 0 10px}
 .report p b{font-weight:700}
+/* Live cams and hour by hour (J53): two icon buttons after a mountain's paragraph. */
+.tools{display:inline-flex;gap:2px;vertical-align:middle;margin-left:2px;white-space:nowrap}
+.tb{all:unset;box-sizing:border-box;width:32px;height:32px;display:inline-flex;align-items:center;justify-content:center;color:var(--mute);cursor:pointer}
+.tb svg{width:20px;height:20px}
+.tb:active{color:var(--accent)}
+.tb:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:6px}
+/* Full-screen sheet; the page behind it does not scroll. */
+html.locked,html.locked body{overflow:hidden}
+.sheet{position:fixed;inset:0;z-index:50;background:var(--card);display:flex;flex-direction:column;animation:up .18s ease-out}
+.sheet[hidden]{display:none}
+@keyframes up{from{transform:translateY(24px);opacity:.4}to{transform:none;opacity:1}}
+.sh-hd{display:flex;align-items:center;justify-content:space-between;padding:calc(10px + env(safe-area-inset-top)) calc(8px + env(safe-area-inset-right)) 10px calc(16px + env(safe-area-inset-left));border-bottom:1px solid var(--line)}
+.sh-hd b{display:block;font:600 19px/1.2 Fraunces,Georgia,serif}
+.sh-hd small{display:block;font-size:12px;font-weight:700;letter-spacing:.12em;text-transform:uppercase;color:var(--accent);margin-top:2px}
+.sh-x{all:unset;width:44px;height:44px;display:flex;align-items:center;justify-content:center;font-size:30px;line-height:1;color:var(--mute);cursor:pointer}
+.sh-x:focus-visible{outline:2px solid var(--accent);border-radius:6px}
+.sh-bd{flex:1;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+.sh-bd.is-cam{padding:12px calc(12px + env(safe-area-inset-right)) calc(24px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left));background:var(--bg)}
+.cam{margin:0 0 14px}
+.cam iframe{display:block;width:100%;aspect-ratio:16/9;border:0;border-radius:8px;background:#000}
+.cam figcaption{font-size:13px;font-weight:600;color:var(--mute);margin:6px 2px 0}
+/* Hour | Temp | Precip | Wind, with a sticky header and sticky day rows under it; a day row
+   tucks 1px under the header so no scrolled row shows between them. */
+.hx table{width:100%;border-collapse:separate;border-spacing:0;font-size:14px;font-variant-numeric:tabular-nums}
+.hx thead th{position:sticky;top:0;z-index:2;background:var(--card);font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--mute);height:30px;padding:0 10px;vertical-align:middle;text-align:left;box-shadow:inset 0 -1px 0 var(--line)}
+.hx tr.day th{position:sticky;top:29px;z-index:1;background:var(--tint);font-size:12px;font-weight:700;color:var(--ink);padding:5px 10px;text-align:left}
+.hx td{padding:7px 10px;text-align:left;border-top:1px solid var(--line);white-space:nowrap}
+.hx td.hr{color:var(--mute);font-weight:600;width:3.6em}
+.hx .t{font-weight:700;width:3.6em}
+.hx .t.frz{color:var(--accent)}
+.hx .p .chip{display:inline-block;padding:2px 7px;margin:-2px 0 -2px -7px;border-radius:6px;font-weight:700}
+.hx .p .wet{font-weight:600}
+.hx .g,.hx thead th:last-child{text-align:right}
+.hx .g .dir{display:inline-block;min-width:2.4em;text-align:left;color:var(--mute);font-weight:600;font-size:12px}
+.hx .g.hi{color:#b4232a;font-weight:700}
 footer{font-size:12px;color:var(--mute);text-align:center;padding:16px 0 0}
 footer a{color:var(--accent);text-decoration:none}
 /* Archive */

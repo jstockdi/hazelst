@@ -71,6 +71,7 @@ CREATE TABLE forecast_hourly (
   precip_in REAL, temp_f REAL, gust_mph REAL,
   freezing_level_ft REAL, snow_depth_in REAL,
   t850_f REAL, rh850 REAL, ws850_mph REAL, wd850 REAL,
+  wd10 REAL,                                -- migration 0012 (J53): 10 m wind direction, degrees from; global models and the finer models' call; NULL before J53
   PRIMARY KEY (fetch_id, mountain, model, elevation, valid_at)
 );
 CREATE TABLE forecast_precip (               -- migration 0008 (J40): precipitation-type fields, collected at every ingest; no reader yet (decisions row 37)
@@ -179,7 +180,7 @@ CREATE TABLE method_gate (                  -- migration 0007; rewritten by `met
 CREATE TABLE report (
   for_date DATE, version INT, run_id INT,
   headline TEXT, best_bet JSON, narrative_md TEXT,
-  payload JSON,                             -- the page JSON (forecast-method.md shape)
+  payload JSON,                             -- the page JSON (forecast-method.md shape); mountains[].hourly from J53
   status TEXT,                              -- published (rows before J33 may say numbers_only: kept, never shown)
   published_at TEXT,
   PRIMARY KEY (for_date, version)
@@ -354,6 +355,11 @@ date). The database was 1.03 GB on 2026-11-28, and the weekly copies share its
 volume. The backup job prunes only after a new copy is complete, so at its peak
 the volume holds the database and five copies. On the original 10 GB volume that
 peak would have filled it around 20 January 2027.
+
+The hour-by-hour sheet (J53) adds about 40 KB to each `report.payload` (48
+hours × 8 mountains; 88 KB to 128 KB on 2026-12-06), about 0.2 MB/day at four
+report versions. The 10 m wind direction (`wd10`) is one more column in
+`forecast_hourly`.
 
 J49 grew `lv-hazelst` online to 40 GB on 2026-12-01 (40.3 GB usable by the
 container). Measured on frank that day: the database was 1.09 GB and grew about

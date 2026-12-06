@@ -18,6 +18,17 @@ SCALED = ("gfs_global", "gfs_seamless", "ncep_hrrr_conus")
 OTHERS = ("gem_global", "gem_hrdps_continental", "ncep_nbm_conus")
 
 
+def store_v8(conn: Any, fetch_id: int, rows: list[open_meteo.HourlyRow]) -> None:
+    """Rows as a database before J53 stores them: no `wd10` column (migration 0012)."""
+    conn.executemany(
+        "INSERT INTO forecast_hourly (fetch_id, mountain, model, elevation, issued_at,"
+        " valid_at, lead_h, snowfall_in, precip_in, temp_f, gust_mph, freezing_level_ft,"
+        " snow_depth_in, t850_f, rh850, ws850_mph, wd850)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        [(fetch_id, *r[:-1]) for r in rows],
+    )
+
+
 def hours(start: date, end: date) -> list[str]:
     days = (end - start).days + 1
     at = datetime(start.year, start.month, start.day)
@@ -148,7 +159,7 @@ def stored_as_served(
             )
             with db.transaction(conn):
                 fetch_id = base.store_fetch(conn, run_id, fetched)
-                open_meteo.store(conn, fetch_id, source.normalize(fetched))
+                store_v8(conn, fetch_id, source.normalize(fetched))
             ids.append(fetch_id)
     return conn, ids
 
@@ -209,7 +220,7 @@ def test_migration_leaves_live_rows_alone(tmp_path: Path, monkeypatch: pytest.Mo
     )
     with db.transaction(conn):
         fetch_id = base.store_fetch(conn, run_id, live)
-        open_meteo.store(conn, fetch_id, [row])
+        store_v8(conn, fetch_id, [row])
     db.migrate(conn)
     assert set(snowfall(conn, fetch_id).values()) == {SERVED}
 
@@ -234,7 +245,7 @@ def test_a_backfill_after_the_migration_stores_todays_unit_once(tmp_path: Path) 
                 start=day,
                 end=day,
             )
-            open_meteo.store(conn, fetch_id, previous_runs.normalize(fetched))
+            store_v8(conn, fetch_id, previous_runs.normalize(fetched))
         db.migrate(conn)
     rows = conn.execute("SELECT count(*), min(snowfall_in), max(snowfall_in) FROM forecast_hourly")
     assert tuple(rows.fetchone()) == (24, TODAY, TODAY)

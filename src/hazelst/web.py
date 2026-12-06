@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from datetime import UTC, date, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -26,7 +26,7 @@ from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
 from hazelst import __version__, db, signal_post, verify
-from hazelst.config import TIMEZONE
+from hazelst.config import TIMEZONE, Webcam
 from hazelst.models import READ_STORED, BestBet, Narrative, ReportPayload
 from hazelst.render import page
 
@@ -176,9 +176,9 @@ def narrative_of(row: sqlite3.Row) -> Narrative:
     )
 
 
-def render_row(row: sqlite3.Row) -> str:
+def render_row(row: sqlite3.Row, webcams: Mapping[str, Sequence[Webcam]] | None = None) -> str:
     payload = ReportPayload.model_validate_json(row["payload"], context=READ_STORED)
-    return page.render_report(payload, narrative_of(row))
+    return page.render_report(payload, narrative_of(row), webcams)
 
 
 def archive_entries(conn: sqlite3.Connection) -> list[page.ArchiveEntry]:
@@ -228,8 +228,13 @@ class PageCache:
 
 
 def create_app(
-    db_path: Path, registry: CollectorRegistry = REGISTRY, signal_enabled: bool = False
+    db_path: Path,
+    registry: CollectorRegistry = REGISTRY,
+    signal_enabled: bool = False,
+    webcams: Mapping[str, Sequence[Webcam]] | None = None,
 ) -> Starlette:
+    """The web app. `webcams` (mountain key -> its streams, from the roster) gives every
+    page, old ones too, its cams sheets (J53)."""
     build = Info("hazelst_build", "Running hazelst build", registry=registry)
     build.info({"version": __version__, "code_version": db.code_version()})
     registry.register(FreshnessCollector(db_path, signal_enabled))
@@ -264,7 +269,7 @@ def create_app(
             if row is None:
                 message = "No report yet." if fallback_latest else f"No report for {for_date}."
                 return 404, "text/html", page.render_not_found(message)
-            return 200, "text/html", render_row(row)
+            return 200, "text/html", render_row(row, webcams)
 
         return build
 

@@ -73,11 +73,19 @@ VARIABLES: dict[str, str] = {
     "relative_humidity_850hPa": "rh850",
     "wind_speed_850hPa": "ws850_mph",
     "wind_direction_850hPa": "wd850",
+    "wind_direction_10m": "wd10",  # J53: the hour-by-hour sheet's wind direction
 }
 
-# The fine-model call: day 1 needs snow and summit temperature only (ratio bands),
-# and fewer variables and days keep the call's weight under Open-Meteo's limits.
-FINE_VARIABLES: tuple[str, ...] = ("snowfall", "precipitation", "temperature_2m")
+# The fine-model call: day 1 needs snow and summit temperature only (ratio bands), and
+# the hour-by-hour sheet NBM's gusts and wind direction (J53). Fewer variables and days
+# keep the call's weight under Open-Meteo's limits.
+FINE_VARIABLES: tuple[str, ...] = (
+    "snowfall",
+    "precipitation",
+    "temperature_2m",
+    "wind_gusts_10m",
+    "wind_direction_10m",
+)
 FINE_PAST_DAYS = 1
 FINE_FORECAST_DAYS = 3
 
@@ -117,6 +125,8 @@ class HourlyRow(NamedTuple):
     rh850: float | None
     ws850_mph: float | None
     wd850: float | None
+    # 10 m wind direction, degrees from (J53, migration 0012); None on rows stored before it.
+    wd10: float | None = None
 
 
 @dataclass(frozen=True)
@@ -347,6 +357,7 @@ def _converter(unit: str, column: str) -> Any:
         "ws850_mph": "mph",
         "rh850": "pct",
         "wd850": "deg",
+        "wd10": "deg",
     }[column]
     try:
         return table[(unit, target)]
@@ -431,8 +442,8 @@ def store(conn: sqlite3.Connection, fetch_id: int, rows: Iterable[HourlyRow]) ->
     conn.executemany(
         "INSERT OR REPLACE INTO forecast_hourly (fetch_id, mountain, model, elevation, issued_at,"
         " valid_at, lead_h, snowfall_in, precip_in, temp_f, gust_mph, freezing_level_ft,"
-        " snow_depth_in, t850_f, rh850, ws850_mph, wd850)"
-        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        " snow_depth_in, t850_f, rh850, ws850_mph, wd850, wd10)"
+        " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         params,
     )
     return len(params)

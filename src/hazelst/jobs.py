@@ -29,6 +29,7 @@ from hazelst import (
     derive,
     digest,
     fine,
+    hourly,
     knowledge,
     learn,
     method,
@@ -786,6 +787,7 @@ def build_report(ctx: JobContext, kind: str) -> None:
             f" {ecmwf.issued_at:%HZ} run."
         )
     open_states = open_state.load(ctx.conn, ctx.cfg.mountains, now)
+    hours = hourly.build(forecast, inputs.hourly, inputs.nws, issued=now)
     payload = build_payload(
         forecast,
         ctx.cfg.mountains,
@@ -800,6 +802,7 @@ def build_report(ctx: JobContext, kind: str) -> None:
         ),
         verification=verify.latest_summary(ctx.conn, ctx.for_date),
         open_states=open_states,
+        hourly=hours,
     )
     try:
         page.snow_timeline(payload)  # the page must render before a narrative is paid for

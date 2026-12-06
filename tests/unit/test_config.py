@@ -90,3 +90,58 @@ def test_roster_rejects_bad_entry(tmp_path: Path) -> None:
     path.write_text(json.dumps([entry]))
     with pytest.raises(config.ConfigError, match="summit_ft"):
         config.load_mountains(path)
+
+
+# --- webcams (J53) ---------------------------------------------------------------------
+
+
+def roster_with(tmp_path: Path, webcams: object) -> Path:
+    entry = json.loads(config.DEFAULT_MOUNTAINS.read_text())[0]
+    entry["webcams"] = webcams
+    path = tmp_path / "mountains.json"
+    path.write_text(json.dumps([entry]))
+    return path
+
+
+def test_roster_has_no_webcams_yet() -> None:
+    assert all(m.webcams == () for m in config.load({}).mountains)
+
+
+def test_missing_webcams_are_none(tmp_path: Path) -> None:
+    entry = json.loads(config.DEFAULT_MOUNTAINS.read_text())[0]
+    entry.pop("webcams")
+    path = tmp_path / "mountains.json"
+    path.write_text(json.dumps([entry]))
+    assert config.load_mountains(path)[0].webcams == ()
+
+
+def test_webcams_embed_a_video_or_a_channels_live_stream(tmp_path: Path) -> None:
+    cams = [
+        {"name": "Summit", "youtube": "Ab3_-9xYz0Q"},
+        {"name": "Base", "youtube_channel": "UC" + "a1_-" * 5 + "bc"},
+    ]
+    (killington,) = config.load_mountains(roster_with(tmp_path, cams))
+    assert [c.embed_url for c in killington.webcams] == [
+        "https://www.youtube-nocookie.com/embed/Ab3_-9xYz0Q?autoplay=1&mute=1&playsinline=1",
+        "https://www.youtube-nocookie.com/embed/live_stream?channel=UCa1_-a1_-a1_-a1_-a1_-bc"
+        "&autoplay=1&mute=1&playsinline=1",
+    ]
+    hash(killington)  # the roster stays hashable
+
+
+@pytest.mark.parametrize(
+    "cam",
+    [
+        {"name": "Summit"},
+        {"name": "Summit", "youtube": "Ab3_-9xYz0Q", "youtube_channel": "UC" + "a" * 22},
+        {"name": "Summit", "youtube": "too-short"},
+        {"name": "Summit", "youtube": "https://youtu.be/Ab3_-9xYz0Q"},
+        {"name": "Summit", "youtube_channel": "UC" + "a" * 21},
+        {"name": "Summit", "youtube_channel": "@killington"},
+        {"name": "", "youtube": "Ab3_-9xYz0Q"},
+        {"name": "Summit", "youtube": "Ab3_-9xYz0Q", "url": "https://example.com"},
+    ],
+)
+def test_bad_webcams_are_rejected(tmp_path: Path, cam: dict[str, str]) -> None:
+    with pytest.raises(config.ConfigError):
+        config.load_mountains(roster_with(tmp_path, [cam]))

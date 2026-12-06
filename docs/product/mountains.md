@@ -31,13 +31,25 @@ build.
   "report_adapter": { "preset": "dor_html", "params": { "host": "killington.com" } },
   "wind_hold_mph": { "watch": 40, "likely": 55 },
   "season_open": "2026-11-22",
-  "favored_by": ["nw_upslope", "clipper"]
+  "favored_by": ["nw_upslope", "clipper"],
+  "webcams": [
+    { "name": "Summit", "youtube": "<11-character video id>" },
+    { "name": "Base", "youtube_channel": "UC<22 characters>" }
+  ]
 }
 ```
 
 `nws.grid` is resolved once from `api.weather.gov/points/{lat},{lon}` and cached.
 `favored_by` lists the pattern tags that historically favor this mountain; the
 narrative uses it to explain why totals differ (see narrative.md).
+
+`webcams` (J53, optional) lists the mountain's live YouTube streams for the
+page's cams sheet, in the order shown: a `name` (the caption, at most 40
+characters) and exactly one of `youtube` (a video id) or `youtube_channel` (a
+channel id; the embed plays that channel's current live stream). The roster is
+read when the server starts, so a change shows after a restart on every page,
+old ones included. An empty or missing list means no camera button. The lists
+are empty until the streams are chosen.
 
 ## Report adapters
 

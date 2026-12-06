@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import html
+import json
 import math
 import re
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Any
@@ -14,10 +15,11 @@ from zoneinfo import ZoneInfo
 from jinja2 import Environment, PackageLoader, StrictUndefined, select_autoescape
 from markupsafe import Markup
 
-from hazelst.config import TIMEZONE
+from hazelst.config import TIMEZONE, Webcam
 from hazelst.models import (
     BestBet,
     ForecastDay,
+    HourForecast,
     MountainReport,
     Narrative,
     PrecipType,
@@ -72,18 +74,29 @@ METHOD_LABELS: dict[str, str] = {
 }
 
 
-def md_to_html(md: str) -> Markup:
-    """The narrative subset: `## ` headings, paragraphs, and `**bold**`; everything escaped."""
+MOUNTAIN_SECTION = "Mountain by mountain"
+
+
+def md_to_html(md: str, tools: Mapping[str, Markup] | None = None) -> Markup:
+    """The narrative subset: `## ` headings, paragraphs, and `**bold**`; everything escaped.
+
+    `tools` (J53) maps a mountain name to its sheet buttons, put at the end of each
+    "Mountain by mountain" paragraph that starts with "**<name>.**"."""
     out: list[str] = []
+    section = ""
     for block in re.split(r"\n\s*\n", md.strip()):
         if not block.strip():
             continue
         text = html.escape(" ".join(block.split()), quote=False)
         text = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", text)
         if text.startswith("## "):
-            out.append(f"<h2>{text[3:]}</h2>")
-        else:
-            out.append(f"<p>{text}</p>")
+            section = text[3:]
+            out.append(f"<h2>{section}</h2>")
+            continue
+        lead = re.match(r"<b>(.+?)\.</b>", text)
+        if tools and section == MOUNTAIN_SECTION and lead and lead.group(1) in tools:
+            text += str(tools[lead.group(1)])  # str + Markup would escape the text
+        out.append(f"<p>{text}</p>")
     return Markup("\n".join(out))
 
 
@@ -374,18 +387,197 @@ def snow_timeline(payload: ReportPayload) -> Timeline:
     )
 
 
+# --- live cams and hour by hour (J53) ---------------------------------------------------
+
+GUST_HIGH_MPH = 40  # the sheet's gust turns red from here
+COLD_F = 32  # and its temperature blue at or below this
+COMPASS = (
+    "N",
+    "NNE",
+    "NE",
+    "ENE",
+    "E",
+    "ESE",
+    "SE",
+    "SSE",
+    "S",
+    "SSW",
+    "SW",
+    "WSW",
+    "W",
+    "WNW",
+    "NW",
+    "NNW",
+)
+CAM_ICON = Markup(
+    '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none"'
+    ' stroke="currentColor" stroke-width="1.8" stroke-linecap="round">'
+    '<rect x="2.5" y="6.5" width="13" height="11" rx="2"/>'
+    '<path d="M15.5 10.5 21.5 7v10l-6-3.5z" stroke-linejoin="round"/></svg>'
+)
+HOURS_ICON = Markup(
+    '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">'
+    '<circle cx="8.5" cy="8" r="3" fill="none" stroke="currentColor" stroke-width="1.8"/>'
+    '<path d="M8.5 2.5v1M3 8h1M4.6 4.1l.7.7M12.4 4.1l-.7.7" stroke="currentColor"'
+    ' stroke-width="1.8" stroke-linecap="round"/>'
+    '<path d="M8 20h10a3.5 3.5 0 0 0 .3-7 5 5 0 0 0-9.6 1.2A2.9 2.9 0 0 0 8 20z"'
+    ' fill="var(--card)" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>'
+)
+
+
+def compass(degrees: float) -> str:
+    """16-point compass direction the wind blows from: 0 -> "N", 135 -> "SE"."""
+    return COMPASS[round((degrees % 360) / 22.5) % 16]
+
+
+def hour_label(at: datetime) -> str:
+    """The local hour: "12a", "9a", "12p", "3p"."""
+    hour = local(at).hour
+    return f"{hour % 12 or 12}{'a' if hour < 12 else 'p'}"
+
+
+def amount_text(value: float) -> str:
+    """An hour's amount: two decimals below 0.1″, one from 0.1″, no leading zero.
+
+    0.04 -> ".04″", 0.4 -> ".4″", 1.25 -> "1.3″"."""
+    hundredths = _half_up(value, 2)
+    text = f"{hundredths:.2f}" if hundredths < 0.1 else f"{_half_up(value, 1):.1f}"
+    return f"{text.removeprefix('0')}″"
+
+
+@dataclass(frozen=True)
+class SheetHour:
+    hour: str  # "10a"
+    temp: str  # "31°", or "" without a value
+    cold: bool  # at or below 32 °F
+    kind: str  # "snow" | "ice" | "rain" | "" (dry)
+    precip: str  # ".4″ snow", ".02″ ice", ".04″ rain", or "0"
+    background: str  # a snow chip's palette D fill; else ""
+    color: str  # a snow chip's text color, or the ice / rain ink; else ""
+    gust: str  # "28mph", or "" without a value
+    direction: str  # "SE", or "" without a value
+    high: bool  # gust >= 40 mph
+
+
+def sheet_hour(h: HourForecast) -> SheetHour:
+    kind = "" if h.precip == "dry" else h.precip
+    background = color = ""
+    if h.precip == "snow":
+        background, color = snow_bin(max(h.amount_in, ACCUMULATION_MIN_IN))
+    elif kind:
+        color = WET_COLORS[h.precip]
+    return SheetHour(
+        hour=hour_label(h.at),
+        temp="" if h.temp_f is None else f"{h.temp_f}°",
+        cold=h.temp_f is not None and h.temp_f <= COLD_F,
+        kind=kind,
+        precip=f"{amount_text(h.amount_in)} {h.precip}" if kind else "0",
+        background=background,
+        color=color,
+        gust="" if h.gust_mph is None else f"{h.gust_mph}mph",
+        direction="" if h.wind_from is None else compass(h.wind_from),
+        high=h.gust_mph is not None and h.gust_mph >= GUST_HIGH_MPH,
+    )
+
+
+def sheet_days(hours: Sequence[HourForecast]) -> list[tuple[str, list[SheetHour]]]:
+    """The hours under a row per local calendar day: ("Sun 6", [...])."""
+    out: list[tuple[str, list[SheetHour]]] = []
+    for h in hours:
+        day = local(h.at).date()
+        label = f"{day:%a} {day.day}"
+        if not out or out[-1][0] != label:
+            out.append((label, []))
+        out[-1][1].append(sheet_hour(h))
+    return out
+
+
+def sheets(
+    payload: ReportPayload, webcams: Mapping[str, Sequence[Webcam]]
+) -> dict[str, dict[str, Any]]:
+    """Mountain key -> what its sheets show: the cams' embeds and the hour table.
+
+    A mountain without cams has no "cams"; one without hours (payloads before J53)
+    no "days"; one with neither is left out."""
+    out: dict[str, dict[str, Any]] = {}
+    for m in payload.mountains:
+        sheet: dict[str, Any] = {"name": m.name}
+        cams = webcams.get(m.key, ())
+        if cams:
+            sheet["cams"] = [{"name": c.name, "src": c.embed_url} for c in cams]
+        if m.hourly:
+            sheet["days"] = [
+                {
+                    "label": label,
+                    "rows": [
+                        [
+                            r.hour,
+                            r.temp,
+                            int(r.cold),
+                            r.kind,
+                            r.precip,
+                            r.background,
+                            r.color,
+                            r.gust,
+                            r.direction,
+                            int(r.high),
+                        ]
+                        for r in rows
+                    ],
+                }
+                for label, rows in sheet_days(m.hourly)
+            ]
+        if len(sheet) > 1:
+            out[m.key] = sheet
+    return out
+
+
+def tool_buttons(key: str, sheet: Mapping[str, Any]) -> Markup:
+    """The camera and hour-by-hour buttons after a mountain's paragraph."""
+    name = html.escape(sheet["name"])
+    buttons = []
+    if "cams" in sheet:
+        buttons.append(
+            f'<button class="tb" type="button" data-panel="cam" data-m="{key}"'
+            f' aria-label="{name} live cams" aria-haspopup="dialog">{CAM_ICON}</button>'
+        )
+    if "days" in sheet:
+        buttons.append(
+            f'<button class="tb" type="button" data-panel="wx" data-m="{key}"'
+            f' aria-label="{name} hour by hour" aria-haspopup="dialog">{HOURS_ICON}</button>'
+        )
+    return Markup(f'<span class="tools">{"".join(buttons)}</span>')
+
+
+def sheets_json(data: Mapping[str, Any]) -> Markup:
+    """`data` as JSON safe inside a <script> element."""
+    text = json.dumps(data, ensure_ascii=False, separators=(",", ":"))
+    return Markup(text.replace("<", "\\u003c").replace(">", "\\u003e").replace("&", "\\u0026"))
+
+
 # --- pages -----------------------------------------------------------------------------
 
 
-def render_report(payload: ReportPayload, narrative: Narrative) -> str:
-    """The report page: every page carries a checked narrative (J33)."""
+def render_report(
+    payload: ReportPayload,
+    narrative: Narrative,
+    webcams: Mapping[str, Sequence[Webcam]] | None = None,
+) -> str:
+    """The report page: every page carries a checked narrative (J33).
+
+    `webcams` (J53, from the roster at render time) and the payload's hours give a
+    mountain its sheet buttons; a page with neither is as before J53."""
+    data = sheets(payload, webcams or {})
+    names = {m.key: m.name for m in payload.mountains}
+    tools = {names[key]: tool_buttons(key, sheet) for key, sheet in data.items()}
     context: dict[str, Any] = {
         "p": payload,
         "narrative": narrative,
         "headline": narrative.headline,
-        "body": md_to_html(narrative.body_md),
+        "body": md_to_html(narrative.body_md, tools),
         "edition": edition_label(payload),
         "timeline": snow_timeline(payload),
+        "sheets": sheets_json(data) if data else None,
     }
     return _env.get_template("report.html").render(**context)
 

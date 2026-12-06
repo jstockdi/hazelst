@@ -99,6 +99,17 @@ def day_tags(
 ELEVATIONS: tuple[Elevation, ...] = ("summit", "base")
 
 
+def wet_type(snow_in: float, precip_in: float, *, rain: bool, freezing: bool) -> PrecipType:
+    """Rules 2-5 of the precip type, for a day or an hour that is not dry; the first wins."""
+    if snow_in >= 5 * precip_in:  # half or more of the liquid fell as ~10:1 snow
+        return "snow"
+    if rain:
+        return "rain"
+    if freezing:
+        return "ice"
+    return "mix"
+
+
 def precip_type(snow_in: float, precip_in: float, *, rain: bool, freezing: bool) -> PrecipType:
     """Precip type for one day at one elevation; the first rule that matches wins.
 
@@ -107,13 +118,7 @@ def precip_type(snow_in: float, precip_in: float, *, rain: bool, freezing: bool)
     """
     if precip_in < 0.05 and snow_in < 0.2:
         return "dry"
-    if snow_in >= 5 * precip_in:  # half or more of the liquid fell as ~10:1 snow
-        return "snow"
-    if rain:
-        return "rain"
-    if freezing:
-        return "ice"
-    return "mix"
+    return wet_type(snow_in, precip_in, rain=rain, freezing=freezing)
 
 
 @dataclass(frozen=True)
@@ -131,6 +136,14 @@ class DayPrecip:
 
 def _temp(h: Hour, elevation: Elevation) -> float | None:
     return h.temp_f if elevation == "summit" else h.base_temp_f
+
+
+def hour_flags(h: Hour, elevation: Elevation) -> tuple[bool, bool]:
+    """(rain, freezing) for one wet hour at an elevation: above 33 F there; at or below
+    32 F there under a warm layer (850 hPa above 32 F)."""
+    rain = _or(_temp(h, elevation), 0) > WARM_F
+    freezing = _or(h.t850_f, 0) > FREEZING_F and _or(_temp(h, elevation), 99) <= FREEZING_F
+    return rain, freezing
 
 
 def day_precip(
@@ -152,16 +165,32 @@ def day_precip(
     types: dict[Elevation, PrecipType] = {}
     freezing_at: list[Elevation] = []
     for elevation in ELEVATIONS:
-        rain = any(_or(_temp(h, elevation), 0) > WARM_F for h in wet)
-        freezing = nws_ice or any(
-            _or(h.t850_f, 0) > FREEZING_F and _or(_temp(h, elevation), 99) <= FREEZING_F
-            for h in wet
-        )
+        flags = [hour_flags(h, elevation) for h in wet]
+        rain = any(r for r, _ in flags)
+        freezing = nws_ice or any(f for _, f in flags)
         kind = precip_type(snow[elevation], precip_in, rain=rain, freezing=freezing)
         types[elevation] = kind
         if freezing and kind != "dry":
             freezing_at.append(elevation)
     return DayPrecip(types["summit"], types["base"], tuple(freezing_at))
+
+
+# An hour's snow or ice counts from the amount that shows as .01" (hour-by-hour sheet, J53).
+HOUR_TRACE_IN = 0.005
+
+
+def hour_precip(h: Hour, *, snow_in: float, ice_in: float | None = None) -> PrecipType:
+    """Precip type for one summit hour: the day's rules 2-5 (`wet_type`) on the hour's
+    own snow, liquid, and flags. The hour is dry when its liquid is under 0.01" and
+    neither its snow nor its NWS ice (`ice_in`) reaches `HOUR_TRACE_IN`. NWS ice in the
+    hour counts as freezing, as NWS ice in the day does for the day, and as liquid when
+    the model has less."""
+    liquid = _or(h.precip_in, 0)
+    ice = _or(ice_in, 0)
+    if liquid < WET_IN_PER_H and snow_in < HOUR_TRACE_IN and ice < HOUR_TRACE_IN:
+        return "dry"
+    rain, freezing = hour_flags(h, "summit")
+    return wet_type(snow_in, max(liquid, ice), rain=rain, freezing=freezing or ice >= HOUR_TRACE_IN)
 
 
 def storm_type(words: Iterable[str]) -> StormType:

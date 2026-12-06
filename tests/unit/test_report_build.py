@@ -308,3 +308,22 @@ def test_refresh_revises_when_the_check_now_fails(
     assert summary["narrative"]["revisions"] == 1
     roles = [c[:2] for c in calls(cfg)]
     assert roles == [("report-write", "report-build"), ("report-revise", "report-refresh")]
+
+
+def test_build_stores_48_hours_per_mountain(
+    cfg: config.Config, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """J53: the hour-by-hour sheet's hours ride in the payload, from the first whole hour
+    after publishing. These responses predate NBM and wind direction: GFS fills in, and
+    the direction is empty."""
+    use_stub(monkeypatch, {"report-write": passing_draft})
+    jobs.run_job(cfg, "report-build", DAY)
+    conn = db.connect(cfg.settings.db_path)
+    payload = json.loads(conn.execute("SELECT payload FROM report").fetchone()[0])
+    for m in payload["mountains"]:
+        hours = m["hourly"]
+        assert len(hours) == 48
+        assert hours[0]["at"] == "2026-11-26T12:00:00Z"
+        assert all(h["temp_f"] is not None and h["gust_mph"] is not None for h in hours)
+        assert {h["wind_from"] for h in hours} == {None}
+        assert {h["precip"] for h in hours} <= {"snow", "ice", "rain", "dry"}
