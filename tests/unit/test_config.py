@@ -107,7 +107,9 @@ def test_roster_webcams() -> None:
     # Killington and Pico stream on HDRelay only, so they have no YouTube cams.
     cams = {m.key: m.webcams for m in config.load({}).mountains}
     assert cams["killington"] == () and cams["pico"] == ()
-    assert all(cams[k] for k in ("sugarbush", "stratton", "loon", "cranmore", "sunday_river", "sugarloaf"))
+    assert all(
+        cams[k] for k in ("sugarbush", "stratton", "loon", "cranmore", "sunday_river", "sugarloaf")
+    )
     assert all(len(v) <= 4 for v in cams.values())
 
 
