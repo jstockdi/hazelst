@@ -103,8 +103,12 @@ def roster_with(tmp_path: Path, webcams: object) -> Path:
     return path
 
 
-def test_roster_has_no_webcams_yet() -> None:
-    assert all(m.webcams == () for m in config.load({}).mountains)
+def test_roster_webcams() -> None:
+    # Killington and Pico stream on HDRelay only, so they have no YouTube cams.
+    cams = {m.key: m.webcams for m in config.load({}).mountains}
+    assert cams["killington"] == () and cams["pico"] == ()
+    assert all(cams[k] for k in ("sugarbush", "stratton", "loon", "cranmore", "sunday_river", "sugarloaf"))
+    assert all(len(v) <= 4 for v in cams.values())
 
 
 def test_missing_webcams_are_none(tmp_path: Path) -> None:
