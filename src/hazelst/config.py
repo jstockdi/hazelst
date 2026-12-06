@@ -66,6 +66,33 @@ class ReportAdapter(BaseModel):
         return hash((self.preset, tuple(sorted(self.params.items()))))
 
 
+YOUTUBE_EMBED = "https://www.youtube-nocookie.com/embed/"
+YOUTUBE_PLAY = "autoplay=1&mute=1&playsinline=1"
+
+
+class Webcam(BaseModel):
+    """A live YouTube stream for the page's cams sheet (J53): a video id or a channel's
+    current live stream, exactly one."""
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    name: str = Field(min_length=1, max_length=40)
+    youtube: str | None = Field(default=None, pattern=r"^[A-Za-z0-9_-]{11}$")
+    youtube_channel: str | None = Field(default=None, pattern=r"^UC[A-Za-z0-9_-]{22}$")
+
+    @model_validator(mode="after")
+    def _one_stream(self) -> Webcam:
+        if (self.youtube is None) == (self.youtube_channel is None):
+            raise ValueError(f"webcam {self.name!r}: give exactly one of youtube, youtube_channel")
+        return self
+
+    @property
+    def embed_url(self) -> str:
+        if self.youtube is not None:
+            return f"{YOUTUBE_EMBED}{self.youtube}?{YOUTUBE_PLAY}"
+        return f"{YOUTUBE_EMBED}live_stream?channel={self.youtube_channel}&{YOUTUBE_PLAY}"
+
+
 class Mountain(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -85,6 +112,8 @@ class Mountain(BaseModel):
     # Ground elevation of the center of the NOHRSC pixel containing (lat, lon);
     # `hazelst elevations nohrsc-pixels` looks it up once.
     nohrsc_pixel_elev_ft: int | None = Field(default=None, gt=0)
+    # Live streams on the page's cams sheet (J53); none means no camera button.
+    webcams: tuple[Webcam, ...] = ()
 
     @model_validator(mode="after")
     def _summit_above_base(self) -> Mountain:

@@ -399,7 +399,7 @@ def load_inputs(conn: sqlite3.Connection, ingest_run_id: int, as_of: datetime) -
         for r in conn.execute(
             "SELECT h.mountain, h.model, h.elevation, h.issued_at, h.valid_at, h.lead_h,"
             " h.snowfall_in, h.precip_in, h.temp_f, h.gust_mph, h.freezing_level_ft,"
-            " h.snow_depth_in, h.t850_f, h.rh850, h.ws850_mph, h.wd850"
+            " h.snow_depth_in, h.t850_f, h.rh850, h.ws850_mph, h.wd850, h.wd10"
             " FROM forecast_hourly h JOIN fetch f ON f.id = h.fetch_id WHERE f.run_id = ?",
             (ingest_run_id,),
         )

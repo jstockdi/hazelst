@@ -31,13 +31,33 @@ build.
   "report_adapter": { "preset": "dor_html", "params": { "host": "killington.com" } },
   "wind_hold_mph": { "watch": 40, "likely": 55 },
   "season_open": "2026-11-22",
-  "favored_by": ["nw_upslope", "clipper"]
+  "favored_by": ["nw_upslope", "clipper"],
+  "webcams": [
+    { "name": "Summit", "youtube": "<11-character video id>" },
+    { "name": "Base", "youtube_channel": "UC<22 characters>" }
+  ]
 }
 ```
 
 `nws.grid` is resolved once from `api.weather.gov/points/{lat},{lon}` and cached.
 `favored_by` lists the pattern tags that historically favor this mountain; the
 narrative uses it to explain why totals differ (see narrative.md).
+
+`webcams` (J53, optional) lists the mountain's live YouTube streams for the
+page's cams sheet, in the order shown: a `name` (the caption, at most 40
+characters) and exactly one of `youtube` (a video id) or `youtube_channel` (a
+channel id; the embed plays that channel's current live stream). The roster is
+read when the server starts, so a change shows after a restart on every page,
+old ones included. An empty or missing list means no camera button.
+
+The roster uses video ids, not channel embeds: each resort channel runs several
+streams at once and a channel embed plays only one. At most four cams per
+mountain, winter views first; golf-course cams are left out. Sources (verified
+2026-12-06 through YouTube oEmbed): Sugarbush, Stratton, Loon, Sunday River and
+Sugarloaf from their official channels' streams; Cranmore's Meister Cam from
+the Mount Washington Observatory channel, as embedded on cranmore.com/cams.
+Killington and Pico stream only on HDRelay and Roundshot, so they have no
+cams.
 
 ## Report adapters
 

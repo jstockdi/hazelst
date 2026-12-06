@@ -1,3 +1,4 @@
+import json
 import os
 import re
 from collections.abc import Sequence
@@ -5,10 +6,20 @@ from datetime import UTC, datetime, timedelta
 from datetime import date as date_t
 from functools import cache
 from pathlib import Path
+from typing import Any
 
 import pytest
 
-from hazelst.models import Accumulation, AccumulationDay, MountainReport, ReportPayload
+from hazelst.config import Webcam
+from hazelst.models import (
+    READ_STORED,
+    Accumulation,
+    AccumulationDay,
+    HourForecast,
+    MountainReport,
+    Narrative,
+    ReportPayload,
+)
 from hazelst.render import charts, page
 from hazelst.sources import open_meteo
 from tests.pages import (
@@ -488,3 +499,157 @@ def test_old_payload_without_model_values_renders() -> None:
     assert all([x.name for x in r.drawer.rows] == ["Hazel St"] for r in t.rows)
     html = page.render_report(p, recorded_narrative())
     assert all(drawer_labels(html, m.key) == ["Hazel St", "NWS"] for m in p.mountains)
+
+
+# --- live cams and hour by hour (J53) ----------------------------------------------------
+
+SHEET_NARRATIVE = Narrative(
+    headline="Snow for Killington Monday",
+    body_md=(
+        "## The storm\n\n**Killington.** Not a mountain paragraph.\n\n"
+        "## Mountain by mountain\n\n**Killington.** Snow Monday.\n\n**Pico.** Rain.\n\n"
+        "**Sugarloaf.** Wind.\n\n## Cautions\n\n**Sugarloaf.** Holds.\n"
+    ),
+)
+SUMMIT = Webcam(name="Summit", youtube="Ab3_-9xYz0Q")
+
+
+def hour(at: datetime, **kw: object) -> HourForecast:
+    values: dict[str, object] = {
+        "at": at,
+        "temp_f": 20,
+        "gust_mph": 20,
+        "wind_from": 315,
+        "precip": "dry",
+        "amount_in": 0.0,
+    }
+    return HourForecast.model_validate({**values, **kw})
+
+
+def with_hours(p: ReportPayload, keys: Sequence[str]) -> ReportPayload:
+    start = datetime(2026, 11, 26, 13, tzinfo=UTC)  # 8 AM EST
+    hours = [hour(start + timedelta(hours=i)) for i in range(48)]
+    return p.model_copy(
+        update={
+            "mountains": [
+                m.model_copy(update={"hourly": hours if m.key in keys else []}) for m in p.mountains
+            ]
+        }
+    )
+
+
+def tools_after(html: str, name: str) -> list[str]:
+    """The sheet buttons in each paragraph that starts with **name.**"""
+    paragraphs = re.findall(rf"<p><b>{name}\.</b>.*?</p>", html, re.S)
+    return [" ".join(re.findall(r'data-panel="(\w+)"', p)) for p in paragraphs]
+
+
+def sheet_data(html: str) -> dict[str, Any]:
+    match = re.search(r'<script type="application/json" id="sheets">(.*?)</script>', html, re.S)
+    assert match is not None
+    data: dict[str, Any] = json.loads(match.group(1))
+    return data
+
+
+def test_buttons_follow_the_mountains_with_cams_or_hours() -> None:
+    p = with_hours(recorded(), ["killington", "sugarloaf"])
+    html = page.render_report(p, SHEET_NARRATIVE, {"sugarloaf": (SUMMIT,), "pico": ()})
+    # Only in "Mountain by mountain"; a mountain with no cams has no camera button.
+    assert tools_after(html, "Killington") == ["", "wx"]
+    assert tools_after(html, "Pico") == [""]
+    assert tools_after(html, "Sugarloaf") == ["cam wx", ""]
+    data = sheet_data(html)
+    assert sorted(data) == ["killington", "sugarloaf"]
+    assert "cams" not in data["killington"]
+    assert data["sugarloaf"]["cams"] == [{"name": "Summit", "src": SUMMIT.embed_url}]
+    assert 'aria-label="Sugarloaf live cams"' in html
+    assert 'aria-label="Killington hour by hour"' in html
+
+
+def test_cams_alone_give_a_camera_button() -> None:
+    html = page.render_report(recorded(), SHEET_NARRATIVE, {"pico": (SUMMIT,)})
+    assert tools_after(html, "Pico") == ["cam"]
+    assert list(sheet_data(html)) == ["pico"]
+    assert "days" not in sheet_data(html)["pico"]
+
+
+def test_no_cams_and_no_hours_no_sheet() -> None:
+    html = page.render_report(recorded(), SHEET_NARRATIVE, {"pico": ()})
+    assert 'class="tools"' not in html and 'id="sheet"' not in html and "sheets" not in html
+
+
+def test_the_hour_table_rows() -> None:
+    p = with_hours(recorded(), ["killington"])
+    html = page.render_report(p, SHEET_NARRATIVE)
+    days = sheet_data(html)["killington"]["days"]
+    assert [(d["label"], len(d["rows"])) for d in days] == [
+        ("Thu 26", 16),
+        ("Fri 27", 24),
+        ("Sat 28", 8),
+    ]
+    assert days[0]["rows"][0] == ["8a", "20°", 1, "", "0", "", "", "20mph", "NW", 0]
+    assert [r[0] for r in days[0]["rows"][3:6]] == ["11a", "12p", "1p"]
+    assert days[1]["rows"][0][0] == "12a"
+
+
+def test_sheet_hour_cells() -> None:
+    at = datetime(2026, 12, 6, 15, tzinfo=UTC)  # 10 AM EST
+    snow = page.sheet_hour(hour(at, precip="snow", amount_in=0.4, temp_f=32))
+    assert (snow.hour, snow.temp, snow.cold, snow.precip) == ("10a", "32°", True, ".4″ snow")
+    assert (snow.background, snow.color) == ("#f3f8c9", "#132534")  # any snow gets a fill
+    assert page.sheet_hour(hour(at, precip="snow", amount_in=1.2)).background == "#c7e9b4"
+    ice = page.sheet_hour(hour(at, precip="ice", amount_in=0.02, temp_f=33))
+    assert (ice.precip, ice.color, ice.background, ice.cold) == (".02″ ice", "#6d28d9", "", False)
+    rain = page.sheet_hour(hour(at, precip="rain", amount_in=0.04))
+    assert (rain.kind, rain.precip, rain.color) == ("rain", ".04″ rain", "#0f6b57")
+    dry = page.sheet_hour(hour(at))
+    assert (dry.kind, dry.precip) == ("", "0")
+    wind = page.sheet_hour(hour(at, gust_mph=40, wind_from=135))
+    assert (wind.gust, wind.direction, wind.high) == ("40mph", "SE", True)
+    calm = page.sheet_hour(hour(at, gust_mph=39, wind_from=None))
+    assert (calm.gust, calm.direction, calm.high) == ("39mph", "", False)
+    blank = page.sheet_hour(hour(at, gust_mph=None, temp_f=None))
+    assert (blank.gust, blank.temp, blank.high, blank.cold) == ("", "", False, False)
+
+
+@pytest.mark.parametrize(
+    ("value", "text"),
+    [
+        (0.01, ".01″"),
+        (0.04, ".04″"),
+        (0.095, ".1″"),
+        (0.094, ".09″"),
+        (0.1, ".1″"),
+        (0.44, ".4″"),
+        (1.25, "1.3″"),
+    ],
+)
+def test_hour_amounts(value: float, text: str) -> None:
+    assert page.amount_text(value) == text
+
+
+def test_compass_and_hour_labels() -> None:
+    assert [page.compass(d) for d in (0, 11, 12, 135, 180, 292.5, 349, 359)] == [
+        "N", "N", "NNE", "SE", "S", "WNW", "N", "N",
+    ]  # fmt: skip
+    noon = datetime(2026, 12, 6, 17, tzinfo=UTC)
+    assert [page.hour_label(noon + timedelta(hours=h)) for h in (-12, -1, 0, 3)] == [
+        "12a", "11a", "12p", "3p",
+    ]  # fmt: skip
+
+
+def test_sheet_json_cannot_close_its_script() -> None:
+    cam = Webcam(name="</script><b>", youtube="Ab3_-9xYz0Q")
+    html = page.render_report(recorded(), SHEET_NARRATIVE, {"pico": (cam,)})
+    assert "</script><b>" not in html
+    assert sheet_data(html)["pico"]["cams"][0]["name"] == "</script><b>"
+
+
+def test_stored_payload_with_hours_reads_back() -> None:
+    p = with_hours(recorded(), ["killington"])
+    again = ReportPayload.model_validate_json(p.model_dump_json(), context=READ_STORED)
+    assert again.mountain("killington").hourly == p.mountain("killington").hourly
+    older = json.loads(p.model_dump_json())
+    for m in older["mountains"]:
+        del m["hourly"]
+    assert ReportPayload.model_validate(older).mountain("killington").hourly == []

@@ -1,3 +1,4 @@
+import json
 from datetime import UTC, date, datetime
 from pathlib import Path
 
@@ -214,3 +215,33 @@ def test_ingest_forecast_fails_when_open_meteo_is_down(tmp_path: Path) -> None:
         jobs.run_job(cfg, "ingest-forecast", client=replay_client([]))
     conn = db.connect(cfg.settings.db_path)
     assert conn.execute("SELECT status FROM run").fetchone()[0] == "failed"
+
+
+def test_wind_direction_is_requested_and_stored(
+    tmp_path: Path, recorded: list[base.Fetched], runs: dict[str, open_meteo.RunTime]
+) -> None:
+    """J53: 10 m wind direction for every model, and NBM's gusts with it (fine call)."""
+    mountains = config.load({}).mountains
+    assert "wind_direction_10m" in open_meteo.forecast_params(mountains, "summit")["hourly"]
+    fine = open_meteo.fine_params(mountains, "summit")["hourly"].split(",")
+    assert {"wind_gusts_10m", "wind_direction_10m"} <= set(fine)
+    summit = by_label(recorded, "forecast-summit")
+    # Responses recorded before J53 have no direction: the column stays empty.
+    assert {r.wd10 for r in open_meteo.normalize(summit, runs)} == {None}
+    data = summit.json()
+    for loc in data:
+        loc["hourly"]["wind_direction_10m_gfs_global"] = [270] * len(loc["hourly"]["time"])
+        loc["hourly_units"]["wind_direction_10m_gfs_global"] = "°"
+    served = base.Fetched(**{**summit.__dict__, "body": json.dumps(data).encode()})
+    rows = open_meteo.normalize(served, runs)
+    assert {r.wd10 for r in rows if r.model == "gfs_global"} == {270.0}
+    assert {r.wd10 for r in rows if r.model != "gfs_global"} == {None}
+    conn = db.connect(tmp_path / "t.db")
+    db.migrate(conn)
+    db.sync_mountains(conn, mountains)
+    fetch_id = base.store_fetch(conn, None, served)
+    open_meteo.store(conn, fetch_id, rows)
+    stored = conn.execute(
+        "SELECT DISTINCT wd10 FROM forecast_hourly WHERE model = 'gfs_global'"
+    ).fetchall()
+    assert [tuple(r) for r in stored] == [(270.0,)]

@@ -284,8 +284,9 @@ Thresholds are starting points; tune them with the verification scores
 ([agent-runs.md](agent-runs.md): `knowledge-propose` → `config_change`).
 
 Implementation: `derive.py` (windows, days, NWS proration, stale models),
-`tags.py` (tags, precip type, storm type), `ratio.py` (`resort_ratio`), and
-`method.py` (method choice).
+`tags.py` (tags, precip type per day and per hour, storm type), `ratio.py`
+(`resort_ratio`), `method.py` (method choice), and `hourly.py` (the
+hour-by-hour sheet).
 
 **Check against the 2026-11-25 sample run** (`tests/unit/test_derive.py`):
 rebuilt from the same model runs (GFS 06Z, ECMWF 06Z, GEM 00Z) through the
@@ -327,6 +328,42 @@ series'; the two points share a latitude and longitude):
   temperatures; re-deriving every production run of 2026-11-26/27 with the
   summit-only rule reproduced every stored `precip_type`.
 
+## Hour by hour (J53)
+
+The page's hour-by-hour sheet (report-page.md) shows 48 summit hours per
+mountain from the first whole hour after the edition is issued. `report-build`
+computes them from the ingest the day cells use (`hourly.py`) and stores them in
+the payload as `mountains[].hourly`.
+
+- **Model:** temperature, gust, 10 m wind direction, liquid, snowfall, and
+  850 hPa temperature are NBM's (`ncep_nbm_conus`), GFS's (`gfs_global`) in an
+  hour where NBM has no value, one value at a time. Values are never averaged
+  across models, so neither are directions. NBM has no 850 hPa temperature, so
+  that one is GFS's. Each hour is Open-Meteo's: precipitation is the hour
+  ending at the time shown.
+- **Type:** the day rules (above) on the hour (`tags.hour_precip`): the hour is
+  dry when its liquid is under 0.01″ and neither its snow nor its NWS ice
+  reaches 0.005″; otherwise rules 2–5 (`tags.wet_type`, which the day rules
+  also use) with the hour's snowfall, its liquid (or its NWS ice, when
+  larger), its summit temperature, and its 850 hPa temperature. NWS ice in the
+  hour counts as freezing, as NWS ice in the day does for the day.
+- **Snow** adds up to each of the grid's four day cells (6 AM to 6 AM): the
+  cell's amount as shown (`page.shown_snow`: 3.4″ is 3″, 0.6″ is .6″) is
+  split into hundredths over the day's 24 hours (largest remainder, so the
+  hours sum to it exactly), weighted by NBM's hourly snowfall in the hours
+  whose type is snow; by NBM's snowfall in all hours when none is; by the mean
+  hourly snowfall of the models behind the cell (the global models in use, and
+  on day 1 the finer models `six_mean` averages where it sets day 1) when NBM
+  has no snow that day; else evenly. An hour holding snow shows it, whatever
+  its type. Hours after the fourth day cell keep NBM's own snowfall in snow
+  hours. The sheet starts after 6 AM, so its first day shows only the rest of
+  that day's amount.
+- **Ice** is the NWS `iceAccumulation` grid prorated into the hour (the
+  proration the windows use), or the hour's liquid where NWS has none (beyond
+  the grid's three days, or no ice where the model has freezing rain).
+- **Rain** (a rain or mix hour without snow) is the hour's liquid.
+- An amount under 0.005″ shows as dry.
+
 ## Powder score
 
 0–100, for ranking only: 24 h summit snow (50%), summit temp ≤ 20 °F (20%),
@@ -364,9 +401,19 @@ so the ranking and the narrative agree.
   },
   "conditions": { "trails": [22, 155], "lifts": { "open": 6, "hold": 0, "closed": 15 } },
   "alerts": ["Winter Weather Advisory"],
-  "powder_score": 71
+  "powder_score": 71,
+  "hourly": [
+    { "at": "2026-11-26T14:00:00Z", "temp_f": 24, "gust_mph": 28, "wind_from": 135,
+      "precip": "snow", "amount_in": 0.4 }
+  ]
 }
 ```
+
+`hourly` (J53) holds the 48 hours of the page's hour-by-hour sheet ([Hour by
+hour](#hour-by-hour-j53)): `precip` is `snow`, `ice`, `rain`, or `dry`;
+`amount_in` is the snow or ice accumulation, the rain's liquid, or 0;
+`wind_from` is degrees, `null` for hours ingested before J53. Payloads stored
+before J53 have `[]`.
 
 `days[].by_model` (J35) is each model's summit snowfall for the day as
 Open-Meteo reports it, before any ratio: the global models and the finer

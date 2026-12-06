@@ -190,6 +190,25 @@ class VerificationSummary(_Model):
     editions: dict[str, dict[str, int]]  # edition -> {HIT | MISS | NO_OBS: count}
 
 
+HourPrecip = Literal["snow", "ice", "rain", "dry"]
+
+
+class HourForecast(_Model):
+    """One summit hour of the page's hour-by-hour sheet (J53, forecast-method.md).
+
+    NBM's value, GFS's where NBM has none. `amount_in` is the accumulation for snow
+    (the day cell's amount spread by NBM's hourly shape) and ice (NWS ice accretion),
+    the liquid for rain, and 0 when dry.
+    """
+
+    at: datetime  # valid time; precipitation is the hour ending then
+    temp_f: int | None
+    gust_mph: int | None
+    wind_from: int | None  # degrees; None from ingests before J53
+    precip: HourPrecip
+    amount_in: float
+
+
 class MountainReport(_Model):
     key: str
     name: str
@@ -204,6 +223,8 @@ class MountainReport(_Model):
     accumulation: Accumulation | None = None
     alerts: list[str] = []
     powder_score: int | None = None
+    # The next 48 hours from the first whole hour after `issued` (J53); empty before J53.
+    hourly: list[HourForecast] = []
 
 
 class Narrative(_Model):

@@ -11,7 +11,7 @@ today; `/archive` lists days newest first.
 | 0 | **Header** | Small "HAZEL ST" wordmark (accent); the headline in Fraunces 22px; no date or issue line | Front matter |
 | 1 | **Snow grid** | One white card, no heading. Columns: name │ the **3 days before the report date**, resort-reported only (decisions row 24) │ a **now rule** │ **4 forecast days** from 6 AM on the report date, on a tinted background. One shared date header; one 44 px row per mountain; rows sort by forecast snow over the 4 days, ties in roster order. Cells below | `accumulation.days` (past), `forecast.days` (future) |
 | 2 | **Model drawer** | Tap a mountain name (a button with a chevron) to open a full-width row under it; closed by default, one tap per drawer, no hover. Rows: **Hazel St** (bold, the headline values), GFS, ECMWF, GEM, then each finer model with a value on a shown day, then **NWS** (the 1-day value under day 1; the 3-day value across days 2–3 as "3″ to Sun"). The drawer uses CSS subgrid, so each value sits under its day column and there is no second date header; the model name spans the name and past columns. Nothing under the NWS row (J36 removed the method line). Day 1's values are resort-fitted where the six-model average sets day 1, the ones it averages (J45) | `forecast.days[].by_model`, `windows.1d/3d.nws_in` |
-| 3 | **The report** | A second card after the grid: best bet (mountain + day + why, or "No best bet today") → The storm → Mountain by mountain → Cautions, with only those section names as headings | Narrative markdown in `report` |
+| 3 | **The report** | A second card after the grid: best bet (mountain + day + why, or "No best bet today") → The storm → Mountain by mountain → Cautions, with only those section names as headings. Each "Mountain by mountain" paragraph ends with the mountain's sheet buttons (J53, below) | Narrative markdown in `report` |
 | 4 | **Footer** | One centered line: "Fri 27 Nov 2026 · 2:40 PM · Archive · JSON" (the issue time only when the report has no edition) | `date`, `edition` |
 
 There is no forecast table and no method note; windows, ranges, NWS,
@@ -69,6 +69,45 @@ sources, and verification stay in the JSON.
   raw spread of `used_models`. Payloads stored before J35 have no `by_model`
   either: no in-cell range, and the drawer shows Hazel St and NWS only.
 
+## Live cams and hour by hour (J53)
+
+Each "Mountain by mountain" paragraph that starts with "**<Name>.**" ends with
+up to two plain icon buttons, grey (`--mute`), accent while pressed, 32 px, no
+background: a video camera (live cams) when the roster lists webcams for the
+mountain, then a sun behind a cloud (hour by hour) when the payload has its
+hours. A mountain with neither has no buttons; a page with no buttons at all
+carries no sheet markup or script, so pages stored before J53 render as before
+(they get camera buttons once the roster lists cams, but no hours).
+
+Each button opens one full-screen sheet (fixed, inset 0, white, safe-area
+insets): a header with the mountain's name in Fraunces 19 px, a small uppercase
+accent subtitle ("Live cams" or "Next 48 hours"), and a 44 px × close button.
+Escape closes it, the page behind does not scroll while it is open, and focus
+returns to the button.
+
+- **Live cams:** the mountain's streams stacked full width at 16:9, each with
+  its caption under it, on the page grey. The `youtube-nocookie.com` iframes
+  (`autoplay=1&mute=1&playsinline=1`) go in when the sheet opens and come out
+  when it closes, so no stream plays unseen. Streams come from the roster
+  (`webcams` in mountains.md), read when the server starts.
+- **Hour by hour:** a table with the columns Hour | Temp | Precip | Wind, 48
+  rows from the first whole hour after the edition was issued, a sticky 30 px
+  header and a sticky row per local day ("Sun 6") under it, which tucks 1 px
+  under the header so no scrolled row shows between them. Hour, Temp, and
+  Precip are left-aligned, Wind right-aligned. No legend, no icons, no notes.
+  - Hour: "10a", "12p". Temp: "31°", accent blue at or below 32 °F.
+  - Precip, the amount then the word: snow ".4″ snow" on a palette D chip
+    (any snow gets at least the first fill), ice ".02″ ice" in `#6d28d9`, rain
+    ".04″ rain" in `#0f6b57`, dry a faint "0". Two decimals below 0.1″, one
+    from 0.1″, no leading zero, always the ″ mark. Snow and ice are
+    accumulation (snow depth, ice accretion); rain is liquid.
+  - Wind: the gust and its 16-point direction, "28mph SE" (the direction
+    small and grey, left out for hours ingested before J53); red bold
+    `#b4232a` from 40 mph.
+  - The numbers are computed when the report is built and stored in the
+    payload (forecast-method.md, "Hour by hour"); the snow adds up to each
+    grid cell's amount.
+
 ## Every page has the written report
 
 There is no page without prose (J33, decisions row 33). An edition is
@@ -91,7 +130,7 @@ edition publishes late (ECMWF 06Z gate); the issue time stays in the JSON.
 When no resort reported in the last 3 days, the grid still shows its 3 past
 days, blank.
 
-Implementation: `render/` (Jinja templates, `page.css`, the drawer toggle inline in `report.html`,
+Implementation: `render/` (Jinja templates, `page.css`, the drawer toggle and the sheets inline in `report.html`,
 fonts under `render/static/fonts` with their OFL licenses); golden pages in
 `tests/golden/`.
 
