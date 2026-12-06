@@ -222,6 +222,15 @@ def test_normalize_obs_date_is_local_not_utc() -> None:
     assert row.obs_date == "2026-11-24"
 
 
+def test_normalize_boyne_base_range_takes_upper_bound() -> None:
+    # Loon reported its base as "12 - 18" on 2026-12-05.
+    page = json.loads(fixture("loon/reportpal.json.gz"))
+    page["currentConditions"]["resortLocations"]["location"][0]["base"]["inches"] = "12 - 18"
+    f = fetched("loon", "boyne_reportpal", "loon/reportpal.json.gz", "2026-11-26T14:22:51+00:00")
+    row = resorts.normalize(base.Fetched(**{**f.__dict__, "body": json.dumps(page).encode()}))
+    assert row.base_in == 18.0
+
+
 def test_normalize_flags_stale_reports() -> None:
     row = resorts.normalize(
         fetched("killington", "dor_html", "killington/report.html.gz", "2026-11-26T14:17:27+00:00")

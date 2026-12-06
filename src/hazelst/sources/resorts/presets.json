@@ -6,7 +6,7 @@
       "new_24h_in": "currentConditions.resortLocations.location[0].snow24Hours.inches",
       "new_48h_in": "currentConditions.resortLocations.location[0].snow48Hours.inches",
       "new_7d_in": "currentConditions.resortLocations.location[0].snow7Days.inches",
-      "base_in": "currentConditions.resortLocations.location[0].base.inches",
+      "base_in": { "path": "currentConditions.resortLocations.location[0].base.inches", "parse": "range_max" },
       "season_in": "currentConditions.resortLocations.location[0].snowSeasonTotal.inches",
       "trails_open": "currentConditions.resortwide.numTrailsOpen",
       "trails_total": "currentConditions.resortwide.numTrailsTotal",
