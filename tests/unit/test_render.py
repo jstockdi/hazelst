@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import re
@@ -44,6 +45,9 @@ def recorded() -> ReportPayload:
 
 
 def check_golden(name: str, html: str) -> None:
+    html = html.replace(
+        f"page.css?v={page.CSS_VERSION}", "page.css?v=CSS"
+    )  # stable across CSS edits
     path = GOLDEN / name
     if UPDATE:
         path.write_text(html)
@@ -653,3 +657,9 @@ def test_stored_payload_with_hours_reads_back() -> None:
     for m in older["mountains"]:
         del m["hourly"]
     assert ReportPayload.model_validate(older).mountain("killington").hourly == []
+
+
+def test_stylesheet_url_carries_content_hash() -> None:
+    css = (Path(page.__file__).parent / "static" / "page.css").read_bytes()
+    html = page.render_report(sample(), sample_narrative())
+    assert f'href="/static/page.css?v={hashlib.sha256(css).hexdigest()[:10]}"' in html

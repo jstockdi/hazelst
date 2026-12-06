@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import html
 import json
 import math
@@ -9,6 +10,7 @@ import re
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -55,6 +57,12 @@ _env = Environment(
     keep_trailing_newline=True,
 )
 _env.filters["num"] = charts.num
+# The stylesheet URL carries a hash of its content, so a deploy that changes it
+# is never served a stale copy from the Cloudflare or browser cache.
+CSS_VERSION = hashlib.sha256(
+    (Path(__file__).parent / "static" / "page.css").read_bytes()
+).hexdigest()[:10]
+_env.globals["css_version"] = CSS_VERSION
 
 
 # --- narrative markdown --------------------------------------------------------------
