@@ -292,7 +292,7 @@ def test_track_points_are_one_request(tmp_path: Path) -> None:
 
 
 def _is_track(request: httpx.Request) -> bool:
-    return request.url.params.get("hourly") == "pressure_msl"
+    return bool(request.url.params.get("hourly") == "pressure_msl")
 
 
 def test_ingest_stores_the_track_points_and_derive_reads_them(tmp_path: Path) -> None:
