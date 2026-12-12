@@ -138,7 +138,7 @@ def recheck_narrative(
 
 
 def body_markdown(draft: ReportDraft, digest: ReportDigest) -> str:
-    """`report.narrative_md`: The storm, Mountain by mountain, Cautions.
+    """`report.narrative_md`: The storm, Mountain by mountain, Cautions, Looking ahead.
 
     The headline and best bet have their own `report` columns; the page shows
     them in the band and the best-bet card (narrative.md, Output structure).
@@ -153,6 +153,8 @@ def body_markdown(draft: ReportDraft, digest: ReportDigest) -> str:
         f"**{names.get(k, k)}.** {draft.mountains[k]}" for k in order if k in draft.mountains
     ]
     blocks += ["## Cautions", *(draft.cautions or ["None today."])]
+    if draft.outlook.strip():
+        blocks += ["## Looking ahead", draft.outlook.strip()]
     return "\n\n".join(blocks) + "\n"
 
 

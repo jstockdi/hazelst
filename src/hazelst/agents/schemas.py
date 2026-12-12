@@ -47,6 +47,11 @@ class ReportDraft(_Schema):
     cautions: list[str] = Field(
         description="One item per day with hazards (wind holds, mixing, freezing rain, alerts)"
     )
+    outlook: str = Field(
+        default="",
+        description="Looking ahead: 1-2 sentences on days 5-14 from the digest's outlook,"
+        " pattern only, no amounts; empty when the digest has no outlook",
+    )
 
 
 class ConditionsExtract(_Schema):

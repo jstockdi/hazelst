@@ -19,6 +19,7 @@ from hazelst.models import (
     Accumulation,
     Elevation,
     OpenState,
+    Outlook,
     PrecipType,
     ReportPayload,
     StormType,
@@ -164,6 +165,7 @@ class ReportDigest(_Model):
     mountains: list[DigestMountain]
     discussions: list[DigestDiscussion] = Field(default_factory=list)
     storms: list[DigestStorm] = Field(default_factory=list)
+    outlook: Outlook | None = None  # J55: days 5-14, pattern only
     stale_models: list[str] = Field(default_factory=list)
     verification: list[DigestVerification] = Field(default_factory=list)
 
@@ -286,6 +288,7 @@ def from_payload(
             )
             for s in payload.storms
         ],
+        outlook=payload.outlook,
         stale_models=[r.model for r in payload.models if r.stale],
         verification=list(verification),
     )

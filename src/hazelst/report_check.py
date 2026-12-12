@@ -57,6 +57,7 @@ Rule = Literal[
     "cautions",
     "voice",
     "snow_line",
+    "outlook",
 ]
 
 SNOW_TOLERANCE_IN = 0.5
@@ -1091,6 +1092,79 @@ def check_voice(draft: ReportDraft, digest: ReportDigest) -> list[CheckError]:
     ]
 
 
+# The outlook's temperature words (J55) and the CPC category each needs.
+COLDER = re.compile(
+    r"\bcold(?:er)?\b(?!\s+fronts?)|\bchill(?:y|ier)?\b"
+    r"|below[- ](?:normal|average)(?: temperatures?)?",
+    re.I,
+)
+WARMER = re.compile(
+    r"\bwarm(?:er|th|s|ing)?\b(?!\s+fronts?)|\bmild(?:er)?\b|\bthaw\b"
+    r"|above[- ](?:normal|average) temperatures?|temperatures? (?:run |stay )?above",
+    re.I,
+)
+
+
+def check_outlook(draft: ReportDraft, digest: ReportDigest) -> list[CheckError]:
+    """ "Looking ahead" (J55): written only from the digest's `outlook`, pattern only.
+
+    No snow amounts, no mountain names or groups, temperature words that match CPC's
+    category, and a storm type only when the pattern favors it or the digest names it.
+    """
+    text = draft.outlook.strip()
+    outlook = digest.outlook
+    if outlook is None:
+        return (
+            [CheckError("outlook", "the digest has no outlook; leave `outlook` empty")]
+            if text
+            else []
+        )
+    if not text:
+        return [CheckError("outlook", "the digest has an outlook; write 1-2 sentences for it")]
+    errors: list[CheckError] = []
+    if match := SNOW_AMOUNT.search(text):
+        errors.append(
+            CheckError("outlook", f"outlook gives an amount {match.group(0)!r}; pattern only")
+        )
+    names = _Names(digest)
+    if match := names.mountain_re.search(text):
+        errors.append(
+            CheckError(
+                "outlook",
+                f"outlook names {match.group(0)!r}; say the region or the state, not a mountain",
+            )
+        )
+    if (match := COLDER.search(text)) and outlook.temp != "below":
+        errors.append(
+            CheckError(
+                "outlook",
+                f"outlook says {match.group(0)!r}, but CPC's temperature is {outlook.temp}",
+            )
+        )
+    if (match := WARMER.search(text)) and outlook.temp != "above":
+        errors.append(
+            CheckError(
+                "outlook",
+                f"outlook says {match.group(0)!r}, but CPC's temperature is {outlook.temp}",
+            )
+        )
+    supported = supported_storm_words(digest) | ({outlook.favors} if outlook.favors else set())
+    for name, pattern in STORM_TYPE_WORDS:
+        if (match := pattern.search(text)) and name not in supported:
+            errors.append(
+                CheckError(
+                    "storm_type",
+                    f"outlook names {match.group(0)!r}, but neither the pattern nor a storm"
+                    f" supports {name}",
+                )
+            )
+    if match := IS_THE_DAY.search(text):
+        errors.append(
+            CheckError("voice", f'outlook says {match.group(0)!r}; never write "X is the day"')
+        )
+    return errors
+
+
 RULES = (
     check_headline,
     check_mountains,
@@ -1102,6 +1176,7 @@ RULES = (
     check_cautions,
     check_voice,
     check_snow_line,
+    check_outlook,
 )
 
 

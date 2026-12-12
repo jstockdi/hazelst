@@ -35,6 +35,7 @@ from hazelst import (
     method,
     narrative,
     open_state,
+    outlook,
     ratio,
     verify,
 )
@@ -60,6 +61,7 @@ from hazelst.sources import (
     snocountry,
     snow_report,
 )
+from hazelst.sources import outlook as outlook_src
 from hazelst.sources.resorts import source as resorts
 
 
@@ -292,6 +294,7 @@ def ingest_forecast(ctx: JobContext) -> None:
     run_sources(ctx, FORECAST_SOURCES)
     collect_precip_fields(ctx)
     collect_track_pressure(ctx)
+    collect_outlook(ctx)
 
 
 def collect_precip_fields(ctx: JobContext) -> None:
@@ -364,6 +367,77 @@ def collect_track_pressure(ctx: JobContext) -> None:
     result = {"forecast_pressure": rows, **({"error": error} if error else {})}
     ctx.summary["open_meteo_track"] = {"status": status, "ms": ms, **result}
     log_event(run_id=ctx.run_id, step="open_meteo_track", status=status, ms=ms, **result)
+
+
+def collect_outlook(ctx: JobContext) -> None:
+    """The outlook's inputs (J55): CPC 8-14, teleconnections, ensemble snow.
+
+    Once a day: a source already fetched today is skipped. Collection only, as
+    `collect_precip_fields`: a failure is logged and recorded in `fetch` and never fails
+    the ingest; the report's outlook then leaves that input out.
+    """
+    tz = ctx.cfg.timezone
+    steps: dict[str, Callable[[], int]] = {
+        outlook_src.CPC_SOURCE: lambda: _collect_cpc(ctx),
+        outlook_src.INDEX_SOURCE: lambda: _collect_indices(ctx),
+        outlook_src.ENSEMBLE_SOURCE: lambda: _collect_ensemble(ctx),
+    }
+    for source, step in steps.items():
+        started = time.monotonic()
+        if outlook_src.fetched_today(ctx.conn, source, ctx.for_date, tz):
+            result: dict[str, Any] = {"status": "skipped (fetched today)"}
+        else:
+            try:
+                result = {"status": "ok", "rows": step()}
+            except Exception as exc:  # one input down never stops the others or the ingest
+                result = {"status": "failed", "error": f"{type(exc).__name__}: {exc}"}
+        ms = round((time.monotonic() - started) * 1000)
+        ctx.summary[source] = {**result, "ms": ms}
+        log_event(run_id=ctx.run_id, step=source, ms=ms, **result)
+
+
+def _stored(ctx: JobContext, f: base.Fetched) -> int:
+    """Store the fetch row in its own transaction, so a failure is still recorded."""
+    with db.transaction(ctx.conn):
+        fetch_id = base.store_fetch(ctx.conn, ctx.run_id, f)
+    if f.http_status != 200:
+        raise JobError(f"{f.source} {f.meta}: HTTP {f.http_status}")
+    return fetch_id
+
+
+def _collect_cpc(ctx: JobContext) -> int:
+    rows = 0
+    errors: list[str] = []
+    for f in outlook_src.fetch_cpc(ctx.client, ctx.cfg.mountains):
+        try:
+            fetch_id = _stored(ctx, f)
+            row = outlook_src.normalize_cpc(f)
+            if row is not None:
+                with db.transaction(ctx.conn):
+                    rows += outlook_src.store_cpc(ctx.conn, fetch_id, row)
+        except Exception as exc:  # one point down keeps the others
+            errors.append(f"{f.meta['mountain']} {f.meta['variable']}: {exc}")
+    if errors and not rows:
+        raise JobError(f"{len(errors)} failed, first: {errors[0]}")
+    return rows
+
+
+def _collect_indices(ctx: JobContext) -> int:
+    rows = 0
+    for f in outlook_src.fetch_indices(ctx.client):
+        fetch_id = _stored(ctx, f)
+        kept = outlook_src.normalize_index(f)
+        with db.transaction(ctx.conn):
+            rows += outlook_src.store_indices(ctx.conn, fetch_id, kept)
+    return rows
+
+
+def _collect_ensemble(ctx: JobContext) -> int:
+    f = outlook_src.fetch_ensemble(ctx.client, ctx.cfg.mountains)
+    fetch_id = _stored(ctx, f)
+    kept = outlook_src.normalize_ensemble(f)
+    with db.transaction(ctx.conn):
+        return outlook_src.store_ensemble(ctx.conn, fetch_id, kept)
 
 
 # --- ingest-obs -------------------------------------------------------------------------
@@ -838,6 +912,7 @@ def build_report(ctx: JobContext, kind: str) -> None:
         verification=verify.latest_summary(ctx.conn, ctx.for_date),
         open_states=open_states,
         hourly=hours,
+        outlook=outlook.load(ctx.conn, ctx.for_date, now),
     )
     try:
         page.snow_timeline(payload)  # the page must render before a narrative is paid for
