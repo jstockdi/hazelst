@@ -180,11 +180,26 @@ def storm_words(text: str) -> list[str]:
     return [name for name, pattern in STORM_WORDS if re.search(pattern, flat, re.IGNORECASE)]
 
 
+# "The lack of cold air damming", "no coastal low": a negated type is not named.
+NEGATED = re.compile(
+    r"\b(?:lack of|absence of|no|not|without|never)\s+(?:\w+\s+){0,2}$", re.IGNORECASE
+)
+
+
+def _named(storm_type: str, text: str) -> int:
+    """How many times `text` names `storm_type`, leaving out negated mentions."""
+    pattern = dict(STORM_WORDS)[storm_type]
+    return sum(
+        1
+        for m in re.finditer(pattern, text, re.IGNORECASE)
+        if not NEGATED.search(text[max(0, m.start() - 40) : m.start()])
+    )
+
+
 def storm_counts(text: str) -> dict[str, int]:
     """How many times each storm type (`STORM_TYPES`) is named in `text`."""
     flat = " ".join(text.split())
-    patterns = dict(STORM_WORDS)
-    counts = {t: len(re.findall(patterns[t], flat, re.IGNORECASE)) for t in STORM_TYPES}
+    counts = {t: _named(t, flat) for t in STORM_TYPES}
     return {t: n for t, n in counts.items() if n}
 
 
@@ -228,10 +243,11 @@ def _sentence_days(sentence: str, days: Sequence[str], default: frozenset[int]) 
 
 def dated_mentions(text: str, days: Sequence[str]) -> list[Mention]:
     """Each storm type named in the forecaster's sections, sentence by sentence, with the
-    report days the sentence names (`days`: each report day's weekday name, report day
-    first). A sentence that names no day takes its section's days (`SECTION_DAYS`)."""
+    report days the sentence is about (`days`: each report day's weekday name, report day
+    first). A sentence that names no day is about the days the paragraph named last, or,
+    before any, its section's days (`SECTION_DAYS`). Negated mentions are left out."""
     days = [d.lower() for d in days]
-    patterns = dict(STORM_WORDS)
+    empty: frozenset[int] = frozenset()
     out: list[Mention] = []
     for section in SECTION_START.split(text):
         head = _head(section)
@@ -240,11 +256,12 @@ def dated_mentions(text: str, days: Sequence[str]) -> list[Mention]:
         lo, hi = SECTION_DAYS.get(head, (0, 0))
         default = frozenset(range(len(days))[lo:hi])
         body = normalize_whitespace(section.replace("&&", ""))
-        for sentence in SENTENCE_END.split(body):
-            dated = _sentence_days(sentence, days, default)
-            for storm_type in STORM_TYPES:
-                for _ in re.finditer(patterns[storm_type], sentence, re.IGNORECASE):
-                    out.append(Mention(storm_type, dated))
+        for paragraph in body.split("\n\n"):
+            current = default
+            for sentence in SENTENCE_END.split(paragraph):
+                current = _sentence_days(sentence, days, empty) or current
+                for storm_type in STORM_TYPES:
+                    out += [Mention(storm_type, current)] * _named(storm_type, sentence)
     return out
 
 

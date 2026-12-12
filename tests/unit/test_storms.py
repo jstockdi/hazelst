@@ -158,6 +158,30 @@ def test_summary_sections_with_no_day_are_undated() -> None:
     assert dz.dated_mentions(text, DAYS) == [dz.Mention("clipper", frozenset({0}))]
 
 
+def test_a_sentence_without_a_day_takes_the_paragraphs_last_day() -> None:
+    text = (
+        "\n.DISCUSSION...\nRain arrives Saturday. A secondary low forms along the coast.\n\n"
+        "A clipper follows.\n"
+    )
+    assert dz.dated_mentions(text, DAYS) == [
+        dz.Mention("miller_b", frozenset({2})),
+        dz.Mention("clipper", frozenset()),  # a new paragraph starts undated
+    ]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "The lack of cold air damming lets the winds reach farther.",
+        "This is not a nor'easter.",
+        "No clipper is expected.",
+    ],
+)
+def test_a_negated_type_is_not_named(text: str) -> None:
+    assert dz.storm_counts(text) == {}
+    assert dz.dated_mentions(f"\n.DISCUSSION...\n{text}\n", DAYS) == []
+
+
 def test_aviation_sections_are_skipped() -> None:
     text = "\n.AVIATION /12Z THROUGH SUNDAY/...\nA clipper brings MVFR Saturday.\n"
     assert dz.dated_mentions(text, DAYS) == []

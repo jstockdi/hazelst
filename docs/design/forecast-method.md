@@ -319,15 +319,16 @@ carries its days, its type, and a model track check
 | `upslope` | tag | no type named, and `nw_upslope` on any mountain's storm day |
 
 A place is not a type: "the St. Lawrence Valley" alone is a forecast zone, and
-"snow showers redevelop" is not a Miller B.
+"snow showers redevelop" is not a Miller B. Neither is a negation.
 
 - **Type.** Every storm-type match in the forecasters' sections of the three
   offices' newest AFDs (Key Messages, Synopsis, Discussion, What has changed,
   near, short, and long term; never aviation or marine), sentence by sentence.
   A sentence is about the report days it names (weekdays, "weekend", "today",
-  "tonight", "tomorrow"); one that names none takes its section's days (near
-  term: day 1; short term: days 2–3; long term: day 4 on), or none in a summary
-  section. A storm counts the sentences about its days; with no such sentence
+  "tonight", "tomorrow"); one that names none is about the days its paragraph
+  named last, or before any, its section's days (near term: day 1; short term:
+  days 2–3; long term: day 4 on; none in a summary section). A negated mention
+  ("the lack of cold air damming", "no clipper") does not count. A storm counts the sentences about its days; with no such sentence
   and one storm in the report, the sentences about no day. The type is
   `miller_b` when a transfer is named beside another track; else the
   most-named track; else the most-named process; ties go to table order; else
