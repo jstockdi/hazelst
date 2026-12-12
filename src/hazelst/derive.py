@@ -27,6 +27,7 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
+from hazelst import storms
 from hazelst import tags as tagging
 from hazelst.config import TIMEZONE, Mountain
 from hazelst.models import (
@@ -41,6 +42,7 @@ from hazelst.models import (
 from hazelst.sources import discussions, open_meteo
 from hazelst.sources.nws import GridRow
 from hazelst.sources.open_meteo import HourlyRow
+from hazelst.sources.open_meteo_track import PressureRow
 
 WINDOWS: dict[WindowKey, int] = {"1d": 24, "3d": 72, "5d": 120}
 NWS_WINDOWS: frozenset[str] = frozenset({"1d", "3d"})  # NWS snow / ice grids end at ~3 days
@@ -61,6 +63,7 @@ class Inputs:
     nws: Sequence[GridRow]
     discussions: Mapping[str, str]  # office -> latest AFD text
     ingest_run_id: int | None = None
+    pressure: Sequence[PressureRow] = ()  # the track points (J54)
 
 
 # --- small helpers ----------------------------------------------------------------
@@ -207,7 +210,7 @@ def derive_mountain(
     *,
     anchor: datetime,
     models: Sequence[str],
-    storm_words: Iterable[str] = (),
+    storm_counts: Mapping[str, int] | None = None,
 ) -> MountainForecast:
     start = anchor.astimezone(UTC)
     hours = [start + timedelta(hours=i) for i in range(WINDOWS["5d"])]
@@ -324,7 +327,7 @@ def derive_mountain(
         key=mountain.key,
         windows=windows,
         days=days,
-        storm_type=tagging.storm_type(storm_words),
+        storm_type=tagging.storm_type(storm_counts or {}),
     )
 
 
@@ -340,6 +343,7 @@ def derive(
     anchor = anchor_for(for_date, tz)
     runs, used = model_runs(inputs.hourly, as_of)
     words = {office: discussions.storm_words(text) for office, text in inputs.discussions.items()}
+    counts = {office: discussions.storm_counts(text) for office, text in inputs.discussions.items()}
     by_mountain: dict[str, list[HourlyRow]] = defaultdict(list)
     for row in inputs.hourly:
         by_mountain[row.mountain].append(row)
@@ -353,10 +357,20 @@ def derive(
             nws_by_mountain[m.key],
             anchor=anchor,
             models=used,
-            storm_words=words.get(m.nws.office, []),
+            storm_counts=counts.get(m.nws.office, {}),
         )
         for m in mountains
     ]
+    weekdays = [d.date.strftime("%A") for d in out[0].days] if out else []
+    mentions = [
+        mention
+        for office in discussions.OFFICES
+        if office in inputs.discussions
+        for mention in discussions.dated_mentions(inputs.discussions[office], weekdays)
+    ]
+    found = storms.find_storms(
+        out, mentions, anchor=anchor, pressure=pressure_series(inputs.pressure)
+    )
     return Forecast(
         date=for_date,
         anchor=anchor,
@@ -366,6 +380,7 @@ def derive(
         used_models=used,
         storm_words=words,
         mountains=out,
+        storms=found,
     )
 
 
@@ -422,7 +437,26 @@ def load_inputs(conn: sqlite3.Connection, ingest_run_id: int, as_of: datetime) -
         ).fetchone()
         if row is not None:
             texts[office] = row[0]
-    return Inputs(hourly=hourly, nws=nws, discussions=texts, ingest_run_id=ingest_run_id)
+    pressure = [
+        PressureRow(*r)
+        for r in conn.execute(
+            "SELECT p.point, p.model, p.valid_at, p.pressure_hpa"
+            " FROM forecast_pressure p JOIN fetch f ON f.id = p.fetch_id WHERE f.run_id = ?"
+            " ORDER BY p.point, p.valid_at",
+            (ingest_run_id,),
+        )
+    ]
+    return Inputs(
+        hourly=hourly, nws=nws, discussions=texts, ingest_run_id=ingest_run_id, pressure=pressure
+    )
+
+
+def pressure_series(rows: Iterable[PressureRow]) -> dict[str, list[tuple[datetime, float]]]:
+    """Point -> (valid_at, hPa) in time order."""
+    out: dict[str, list[tuple[datetime, float]]] = defaultdict(list)
+    for r in rows:
+        out[r.point].append((datetime.fromisoformat(r.valid_at), r.pressure_hpa))
+    return {p: sorted(v) for p, v in out.items()}
 
 
 def store(conn: sqlite3.Connection, run_id: int, forecast: Forecast) -> None:

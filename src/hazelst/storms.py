@@ -1,0 +1,200 @@
+"""Storms: runs of wet report days, each with its type and a model track check (J54).
+
+forecast-method.md, "Storm types". A storm is a run of consecutive report days on
+which any mountain is wet. Its type is what the forecasters call it: the storm type
+the NWS discussions name most in sentences about its days (`discussions.dated_mentions`);
+a track (how the low moves) before a process; `miller_b` when a transfer is named
+beside a track. Without a named type, a storm with `nw_upslope` at any mountain is
+`upslope`. The type never decides snow vs rain.
+
+The model track is a check, not the type: GFS sea-level pressure at fixed points
+(`sources.open_meteo_track.POINTS`) says where the low passes. Each point's dip is
+its lowest pressure in the storm's hours below the straight line between its
+pressure 12 hours before and 12 hours after them; the low passes nearest the
+deepest dip.
+"""
+
+from __future__ import annotations
+
+from collections import Counter
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import date, datetime, timedelta
+from typing import Literal
+
+from hazelst.models import MountainForecast, Storm, StormType, TrackType
+from hazelst.sources.discussions import PROCESSES, TRACKS, Mention
+
+WET_PRECIP_IN = 0.10  # a mountain-day with this much liquid, or
+WET_SNOW_IN = 1.0  # this much snow, makes the report day wet
+EDGE = timedelta(hours=12)  # the dip's baseline: this long before and after the storm
+SHALLOW_HPA = -5.0  # no point dips further: no organized low
+TRANSFER_HPA = -6.0  # inland and coastal both dip this far,
+TRANSFER_LAG = timedelta(hours=6)  # the coast this much later: a Miller B transfer
+CLEAR_HPA = 3.0  # one group dips this much deeper than the other: its track
+
+COASTAL_POINTS = ("benchmark", "gulf_of_maine")
+INLAND_POINTS = ("albany", "massena", "montreal")
+RUNNER_POINT = "albany"
+
+
+def wet_days(mountains: Sequence[MountainForecast]) -> list[bool]:
+    """Per report day: any mountain wet."""
+    count = max((len(m.days) for m in mountains), default=0)
+    return [
+        any(
+            i < len(m.days)
+            and (m.days[i].precip_in >= WET_PRECIP_IN or m.days[i].snow_in >= WET_SNOW_IN)
+            for m in mountains
+        )
+        for i in range(count)
+    ]
+
+
+def spans(wet: Sequence[bool]) -> list[tuple[int, int]]:
+    """Runs of wet days as (first, last) indexes, inclusive."""
+    out: list[tuple[int, int]] = []
+    start: int | None = None
+    for i, w in enumerate([*wet, False]):
+        if w and start is None:
+            start = i
+        elif not w and start is not None:
+            out.append((start, i - 1))
+            start = None
+    return out
+
+
+def named_type(counts: Mapping[str, int]) -> StormType | None:
+    """The storm type these counts name: `miller_b` when a transfer is named beside another
+    track, else the most-named track, else the most-named process; ties go to table order."""
+    if counts.get("miller_b") and any(counts.get(t) for t in TRACKS if t != "miller_b"):
+        return "miller_b"
+    for group in (TRACKS, PROCESSES):
+        named = [(counts.get(t, 0), -i, t) for i, t in enumerate(group) if counts.get(t)]
+        if named:
+            return max(named)[2]  # type: ignore[return-value]
+    return None
+
+
+def storm_counts(mentions: Iterable[Mention], days: set[int], only_storm: bool) -> Counter[str]:
+    """Mentions in sentences about these days; with no such mention and one storm only,
+    the mentions no day or section dates."""
+    mentions = list(mentions)
+    dated = Counter(m.storm_type for m in mentions if m.days & days)
+    if dated or not only_storm:
+        return dated
+    return Counter(m.storm_type for m in mentions if not m.days)
+
+
+# --- model track ---------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class Dip:
+    point: str
+    hpa: float  # below the baseline, negative
+    at: datetime
+
+
+def _at(series: Sequence[tuple[datetime, float]], when: datetime) -> float | None:
+    """The value at the hour nearest `when`, within 3 hours."""
+    best = min(series, key=lambda r: abs(r[0] - when), default=None)
+    if best is None or abs(best[0] - when) > timedelta(hours=3):
+        return None
+    return best[1]
+
+
+def dip(
+    point: str, series: Sequence[tuple[datetime, float]], a: datetime, b: datetime
+) -> Dip | None:
+    """The point's deepest pressure in [a, b) below the line from a - EDGE to b + EDGE."""
+    before, after = _at(series, a - EDGE), _at(series, b + EDGE)
+    inside = [(t, p) for t, p in series if a <= t < b]
+    if before is None or after is None or not inside:
+        return None
+    span = (b + EDGE - (a - EDGE)).total_seconds()
+
+    def below(t: datetime, p: float) -> float:
+        frac = (t - (a - EDGE)).total_seconds() / span
+        return p - (before + (after - before) * frac)
+
+    t, p = min(inside, key=lambda r: below(*r))
+    return Dip(point, round(below(t, p), 1), t)
+
+
+def model_track(
+    pressure: Mapping[str, Sequence[tuple[datetime, float]]], a: datetime, b: datetime
+) -> TrackType | None:
+    """Where the low passes during [a, b), from the points' dips; None without data."""
+    dips = {p: d for p, s in pressure.items() if (d := dip(p, s, a, b)) is not None}
+    coast = [dips[p] for p in COASTAL_POINTS if p in dips]
+    inland = [dips[p] for p in INLAND_POINTS if p in dips]
+    if not coast or not inland:
+        return None
+    c = min(coast, key=lambda d: d.hpa)
+    i = min(inland, key=lambda d: d.hpa)
+    if min(c.hpa, i.hpa) > SHALLOW_HPA:
+        return "none"
+    if c.hpa <= TRANSFER_HPA and i.hpa <= TRANSFER_HPA and c.at - i.at >= TRANSFER_LAG:
+        return "miller_b"
+    if c.hpa <= i.hpa - CLEAR_HPA:
+        return "coastal"
+    if i.hpa <= c.hpa - CLEAR_HPA:
+        return "inland_runner" if i.point == RUNNER_POINT else "st_lawrence"
+    return "none"
+
+
+def disagrees(storm_type: StormType, track: TrackType | None) -> bool:
+    """Both name a track and the tracks differ; a clipper is a St. Lawrence-track low."""
+    if track is None or track == "none" or storm_type not in TRACKS:
+        return False
+    same = {storm_type, track} <= {"clipper", "st_lawrence"}
+    return storm_type != track and not same
+
+
+# --- storms ------------------------------------------------------------------------
+
+
+def find_storms(
+    mountains: Sequence[MountainForecast],
+    mentions: Iterable[Mention],
+    *,
+    anchor: datetime,
+    pressure: Mapping[str, Sequence[tuple[datetime, float]]] | None = None,
+) -> list[Storm]:
+    """The report's storms, from its mountains' days, the discussions' dated mentions, and
+    the track points' pressure (`anchor`: 6 AM on the report day)."""
+    mentions = list(mentions)
+    runs = spans(wet_days(mountains))
+    dates: list[date] = [d.date for d in mountains[0].days] if mountains else []
+    storms: list[Storm] = []
+    for first, last in runs:
+        days = set(range(first, last + 1))
+        counts = storm_counts(mentions, days, only_storm=len(runs) == 1)
+        storm_type = named_type(counts)
+        source: Literal["discussion", "tag"] | None = "discussion" if storm_type else None
+        if storm_type is None and any(
+            "nw_upslope" in m.days[i].tags for m in mountains for i in days if i < len(m.days)
+        ):
+            storm_type, source = "upslope", "tag"
+        storm_type = storm_type or "none"
+        track = (
+            model_track(
+                pressure,
+                anchor + timedelta(days=first),
+                anchor + timedelta(days=last + 1),
+            )
+            if pressure
+            else None
+        )
+        storms.append(
+            Storm(
+                start=dates[first],
+                end=dates[last],
+                storm_type=storm_type,
+                source=source,
+                track_model=track,
+                track_disagrees=disagrees(storm_type, track),
+            )
+        )
+    return storms

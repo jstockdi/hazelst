@@ -55,6 +55,7 @@ from hazelst.sources import (
     nws,
     open_meteo,
     open_meteo_precip,
+    open_meteo_track,
     pns,
     snocountry,
     snow_report,
@@ -290,6 +291,7 @@ def ingest_forecast(ctx: JobContext) -> None:
         ctx.summary["ecmwf_06z"] = "available" if ready else "not available by the gate"
     run_sources(ctx, FORECAST_SOURCES)
     collect_precip_fields(ctx)
+    collect_track_pressure(ctx)
 
 
 def collect_precip_fields(ctx: JobContext) -> None:
@@ -329,6 +331,39 @@ def collect_precip_fields(ctx: JobContext) -> None:
     result = {"forecast_precip": rows, **({"errors": errors} if errors else {})}
     ctx.summary["open_meteo_precip"] = {"status": status, "ms": ms, **result}
     log_event(run_id=ctx.run_id, step="open_meteo_precip", status=status, ms=ms, **result)
+
+
+def collect_track_pressure(ctx: JobContext) -> None:
+    """Sea-level pressure at the track points (J54), for the storms' model track.
+
+    Collection only, as `collect_precip_fields`: a failure is logged and recorded in
+    `fetch` and never fails the ingest; the storms then carry no model track.
+    """
+    started = time.monotonic()
+    rows = 0
+    error: str | None = None
+    try:
+        f = open_meteo_track.fetch(ctx.client)
+        kept: list[open_meteo_track.PressureRow] = []
+        if f.http_status != 200:
+            error = f"HTTP {f.http_status}"
+        else:
+            try:
+                kept = open_meteo_track.normalize(f)
+            except Exception as exc:  # a changed response is recorded, not raised
+                error = f"{type(exc).__name__}: {exc}"
+        if error is not None:
+            f = replace(f, meta={**f.meta, "error": error})
+        with db.transaction(ctx.conn):
+            fetch_id = base.store_fetch(ctx.conn, ctx.run_id, f)
+            rows = open_meteo_track.store(ctx.conn, fetch_id, kept)
+    except Exception as exc:
+        error = f"{type(exc).__name__}: {exc}"
+    status = "ok" if error is None else "failed"
+    ms = round((time.monotonic() - started) * 1000)
+    result = {"forecast_pressure": rows, **({"error": error} if error else {})}
+    ctx.summary["open_meteo_track"] = {"status": status, "ms": ms, **result}
+    log_event(run_id=ctx.run_id, step="open_meteo_track", status=status, ms=ms, **result)
 
 
 # --- ingest-obs -------------------------------------------------------------------------

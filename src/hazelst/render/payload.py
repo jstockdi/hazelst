@@ -78,6 +78,7 @@ def build_payload(
             office: discussions.summary(text) for office, text in (discussion_texts or {}).items()
         },
         storm_words=forecast.storm_words,
+        storms=forecast.storms,
         sources_unavailable=list(sources_unavailable),
         notes=list(notes),
         verification=verification,

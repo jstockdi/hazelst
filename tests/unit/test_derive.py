@@ -293,7 +293,10 @@ def test_storm_type_from_mountain_office() -> None:
     afd = {"BTV": "A low will travel northward through the \neastern United States."}
     assert run(three_models(), afd=afd).mountain("killington").storm_type == "inland_runner"
     assert run(three_models(), afd={}).mountain("killington").storm_type == "none"
-    assert tags.storm_type(["freezing_rain", "coastal", "clipper"]) == "clipper"
+    # The most-named type, not the first one named (J54).
+    assert tags.storm_type({"coastal": 3, "clipper": 1}) == "coastal"
+    assert tags.storm_type({"lake_effect": 4, "clipper": 1}) == "clipper"  # a track first
+    assert tags.storm_type({}) == "none"
 
 
 # --- recorded days -----------------------------------------------------------------------
