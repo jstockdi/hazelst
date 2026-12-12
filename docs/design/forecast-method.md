@@ -278,13 +278,14 @@ supports it.
 | `rain_summit` | Precip ≥ 0.01″/h while summit 2 m T > 33 °F |
 | `freezing_rain` | 850 hPa T > 32 °F while summit or base 2 m T ≤ 32 °F during precip, or NWS `iceAccumulation` prorated into the day ≥ 0.01″ |
 | `wind_hold_watch` / `wind_hold_likely` | Summit gust ≥ `wind_hold_mph.watch` / `.likely` |
-| `storm_type` | Track only: `clipper`, `coastal`, `inland_runner`, `none`. From the keywords of the mountain's NWS office AFD (whitespace-normalized first); the first of `clipper`, `coastal`, `inland_runner` found wins. It never decides snow vs rain — a "coastal low" on 2026-11-25 brought ice and rain |
+| `storm_type` | The storm type the mountain's NWS office AFD names most (J54; see [Storm types](#storm-types-j54)), or `none`. It never decides snow vs rain — a "coastal low" on 2026-11-25 brought ice and rain |
 
 Thresholds are starting points; tune them with the verification scores
 ([agent-runs.md](agent-runs.md): `knowledge-propose` → `config_change`).
 
 Implementation: `derive.py` (windows, days, NWS proration, stale models),
-`tags.py` (tags, precip type per day and per hour, storm type), `ratio.py`
+`tags.py` (tags, precip type per day and per hour), `storms.py` (storms and
+their types), `ratio.py`
 (`resort_ratio`), `method.py` (method choice), and `hourly.py` (the
 hour-by-hour sheet).
 
@@ -297,6 +298,91 @@ blends the 06Z HRRR rather than the later HRRR the live API served at 10:44
 AM, which moves GFS snow totals in the first two days and turns Sugarbush on
 Fri 27 from rain to ice; GEM totals match to 0.1″ in 19 of 24 windows. NWS
 grids from that morning were not saved, so NWS values are not compared.
+
+## Storm types (J54)
+
+`storms.py`, from `derive`. A **storm** is a run of consecutive report days on
+which any mountain is wet (`precip_in` ≥ 0.10″ or `snow_in` ≥ 1″). Each storm
+carries its days, its type, and a model track check
+(`forecast.storms`, `payload.storms`, `digest.storms`).
+
+| Type | Kind | Discussion wording (`sources/discussions.py`, `STORM_WORDS`) |
+|------|------|---------------------------------------------------------------|
+| `clipper` | track | "clipper" |
+| `coastal` | track | "nor'easter", "coastal low / storm / system", "offshore low", "benchmark" |
+| `miller_b` | track | "Miller B", "energy transfers", "transfers to a secondary / coastal low", a redeveloping or secondary low with "coast", "Gulf of Maine", or "offshore" in the same sentence |
+| `st_lawrence` | track | a low that tracks, passes, or rides into the St. Lawrence Valley; a low that tracks to our west or northwest, or north of the area or the border; "cutter", "Great Lakes low" |
+| `inland_runner` | track | "inland runner", "Appalachian runner", tracking up the Hudson, Connecticut, or Appalachians, "through the eastern" U.S. |
+| `overrunning` | process | "overrunning", "isentropic lift / ascent" |
+| `lake_effect` | process | "lake effect", "lake enhanced" |
+| `ice_storm` | process | "ice storm", "cold-air damming" |
+| `upslope` | tag | no type named, and `nw_upslope` on any mountain's storm day |
+
+A place is not a type: "the St. Lawrence Valley" alone is a forecast zone, and
+"snow showers redevelop" is not a Miller B. Neither is a negation.
+
+- **Type.** Every storm-type match in the forecasters' sections of the three
+  offices' newest AFDs (Key Messages, Synopsis, Discussion, What has changed,
+  near, short, and long term; never aviation or marine), sentence by sentence.
+  A sentence is about the report days it names (weekdays, "weekend", "today",
+  "tonight", "tomorrow"); one that names none is about the days its paragraph
+  named last, or before any, its section's days (near term: day 1; short term:
+  days 2–3; long term: day 4 on; none in a summary section). A negated mention
+  ("the lack of cold air damming", "no clipper") does not count. A storm counts the sentences about its days; with no such sentence
+  and one storm in the report, the sentences about no day. The type is
+  `miller_b` when a transfer is named beside another track; else the
+  most-named track; else the most-named process; ties go to table order; else
+  `upslope` from the tag; else `none`. A mountain's own `storm_type` applies
+  the same rule to its office's whole AFD.
+- **Model track.** GFS `pressure_msl` at five points
+  (`sources/open_meteo_track.py`): the 40°N 70°W benchmark and the Gulf of
+  Maine (coastal), Albany (the Hudson), Massena and Montreal (the St.
+  Lawrence Valley). Each point's dip is its lowest pressure during the storm's
+  hours below the straight line between its pressure 12 hours before and 12
+  hours after them. With the deepest coastal dip C and the deepest inland dip
+  I: both shallower than −5 hPa: `none`; both −6 hPa or deeper and C at least
+  6 hours after I: `miller_b`; C at least 3 hPa deeper: `coastal`; I at least
+  3 hPa deeper: `inland_runner` at Albany, else `st_lawrence`; otherwise
+  `none`. No pressure rows: `null`. A clipper is a weak St. Lawrence-track low
+  and usually dips too little to show.
+- **Disagreement.** `track_disagrees` when the type and the model track are
+  both tracks and differ (`clipper` and `st_lawrence` agree). The writer then
+  keeps the forecasters' type and says the track is uncertain. The model track
+  never replaces the type.
+
+Checked on four 2025-26 storms (`tests/unit/test_storms.py`, the three
+offices' AFDs from the IEM archive and GFS pressure from the Historical
+Forecast API): the 2026-01-05 clipper (`clipper`, track `none`), the
+2026-01-09 low north of the area (`st_lawrence` / `st_lawrence`), the
+2026-02-10 transfer (`miller_b` / `miller_b`), and the 2026-02-22 nor'easter
+(`coastal` / `coastal`, 971 hPa near the benchmark).
+
+## Outlook (J55)
+
+`outlook.py`, at report time, from the newest inputs `ingest-forecast` stored
+within two days before the edition (`sources/outlook.py`; data-sources.md,
+Outlook). It covers days 5–14 (the report day is day 1; the grid shows days
+1–4) and carries no amounts.
+
+- **CPC 8–14 day outlook**: the temperature and precipitation category most
+  mountains have (`above`, `near`, `below`, `ec`; ties go to a lean), the mean
+  probability of the mountains with it, and CPC's valid dates.
+- **Teleconnections**: the GEFS members' mean AO, NAO, and PNA, averaged over
+  days 8–14. **The pattern favors** `coastal` when the NAO ≤ −0.5 (blocking),
+  else `st_lawrence` when the PNA ≤ −0.5 (trough West, ridge East), else
+  `clipper` when the PNA ≥ 0.5 (ridge West, northwest flow), else nothing.
+- **Storm signal**: for each day, the share of ensemble members (GEFS 0.5°,
+  31; ECMWF ENS 0.25°, 51) with 3″ or more at any mountain's summit, each
+  model counted once (the mean of the two shares). A day at 0.3 or more is a
+  `storm_day`. Starting point; tune it with the scores.
+- **Scoring (later)**: the payload keeps `storm_days` and `temp` so a later
+  job can score them against the resorts' reports and observed temperatures.
+
+The writer turns it into "Looking ahead" (narrative.md), and `report-check`
+rejects an amount, a mountain name or group, a temperature word CPC's
+category does not support ("colder" needs `below`, "milder" `above`; a cold
+front is not a temperature claim), and a storm type neither the pattern nor
+the digest names.
 
 ## Precip type (per mountain per day, at the summit and at the base)
 

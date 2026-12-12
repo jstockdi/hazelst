@@ -23,7 +23,7 @@ the lock writes no `run` row.
 | Layer | Tables | Written by | Mutable? |
 |-------|--------|------------|----------|
 | **Raw** | `run`, `fetch` | every job | append-only |
-| **Normalized** | `forecast_hourly`, `forecast_precip`, `model_grid`, `nws_grid`, `discussion`, `alert`, `observation`, `snow_report` | ingest jobs, from `fetch` | append-only; rebuildable from Raw |
+| **Normalized** | `forecast_hourly`, `forecast_precip`, `forecast_pressure`, `cpc_outlook`, `teleconnection`, `ensemble_snow`, `model_grid`, `nws_grid`, `discussion`, `alert`, `observation`, `snow_report` | ingest jobs, from `fetch` | append-only; rebuildable from Raw |
 | **Derived** | `forecast_window`, `forecast_day`, `verification`, `skill`, `snow_ratio`, `method_gate` | build / verify / learn jobs | recomputed |
 | **Published** | `report`, `agent_call` | build job | append-only (new version per rerun) |
 | **Sent** | `signal_post` | scheduler (J46) | one row per date and kind; status changes only |
@@ -86,6 +86,36 @@ CREATE TABLE forecast_precip (               -- migration 0008 (J40): precipitat
   snow_prob_pct INT, rain_prob_pct INT, freezing_rain_prob_pct INT, ice_pellets_prob_pct INT,
   snow_water_in REAL,
   PRIMARY KEY (fetch_id, mountain, model, elevation, valid_at)
+) WITHOUT ROWID;
+CREATE TABLE forecast_pressure (             -- migration 0013 (J54): GFS sea-level pressure at the track points; read by derive for the storms' model track only
+  fetch_id INT REFERENCES fetch,            -- fetch.source 'open_meteo_track'
+  point TEXT,                               -- open_meteo_track.POINTS: benchmark, gulf_of_maine, albany, massena, montreal
+  model TEXT,
+  valid_at TEXT,
+  pressure_hpa REAL,
+  PRIMARY KEY (fetch_id, point, model, valid_at)
+) WITHOUT ROWID;
+CREATE TABLE cpc_outlook (                  -- migration 0014 (J55): CPC 8-14 day outlook at each mountain's point; read by outlook.load
+  fetch_id INT REFERENCES fetch, mountain TEXT REFERENCES mountain,  -- fetch.source 'cpc_outlook'
+  variable TEXT,                            -- temp | precip
+  issued DATE, valid_from DATE, valid_to DATE,
+  category TEXT,                            -- above | below | near | ec (equal chances)
+  prob REAL,                                -- percent
+  PRIMARY KEY (fetch_id, mountain, variable)
+) WITHOUT ROWID;
+CREATE TABLE teleconnection (               -- migration 0014 (J55): GEFS AO / NAO / PNA, the newest init's members' mean per valid date
+  fetch_id INT REFERENCES fetch,            -- fetch.source 'cpc_teleconnection'
+  idx TEXT,                                 -- ao | nao | pna
+  init_date DATE, valid_date DATE,
+  mean REAL, members INT,
+  PRIMARY KEY (fetch_id, idx, valid_date)
+) WITHOUT ROWID;
+CREATE TABLE ensemble_snow (                -- migration 0014 (J55): ensemble daily snow at the summits
+  fetch_id INT REFERENCES fetch,            -- fetch.source 'open_meteo_ensemble'
+  model TEXT,                               -- gfs05 | ecmwf_ifs025
+  valid_date DATE,                          -- local day
+  members INT, members_3in INT,             -- members with a value; with 3" or more at any mountain
+  PRIMARY KEY (fetch_id, model, valid_date)
 ) WITHOUT ROWID;
 CREATE TABLE model_grid (                   -- migration 0008 (J40): reference data from `hazelst elevations model-grid`
   model TEXT, mountain TEXT REFERENCES mountain,
@@ -360,6 +390,13 @@ The hour-by-hour sheet (J53) adds about 40 KB to each `report.payload` (48
 hours × 8 mountains; 88 KB to 128 KB on 2026-12-06), about 0.2 MB/day at four
 report versions. The 10 m wind direction (`wd10`) is one more column in
 `forecast_hourly`.
+
+The storm track points (J54) add one 26 KB response per ingest (about 3 KB
+gzipped) and 960 `forecast_pressure` rows. The outlook's inputs (J55) are
+fetched once a day: the three teleconnection files are about 2.6 MB gzipped
+(each 120 days of every member; only the newest init's 16 means per index
+are normalized), the ensemble 12 KB, and CPC 16 small responses. Together
+about 2.7 MB/day, roughly 14% on the 20 MB/day measured below.
 
 J49 grew `lv-hazelst` online to 40 GB on 2026-12-01 (40.3 GB usable by the
 container). Measured on frank that day: the database was 1.09 GB and grew about

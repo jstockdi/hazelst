@@ -6,11 +6,11 @@ starting points; `config_change` rows tune them later.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 
+from hazelst import storms
 from hazelst.models import Elevation, PrecipType, StormType
-from hazelst.sources.discussions import TRACKS
 
 WET_IN_PER_H = 0.01  # an hour is "during precip" at >= 0.01" liquid
 WARM_F = 33.0  # 2 m temperature above this while wet -> mixing / rain
@@ -193,13 +193,9 @@ def hour_precip(h: Hour, *, snow_in: float, ice_in: float | None = None) -> Prec
     return wet_type(snow_in, max(liquid, ice), rain=rain, freezing=freezing or ice >= HOUR_TRACE_IN)
 
 
-def storm_type(words: Iterable[str]) -> StormType:
-    """The track named by a discussion's storm words, or `none`.
+def storm_type(counts: Mapping[str, int]) -> StormType:
+    """The storm type a discussion names most (`storms.named_type`), or `none`.
 
-    Track only: it never decides snow vs rain (forecast-method.md).
+    Type only: it never decides snow vs rain (forecast-method.md).
     """
-    found = set(words)
-    for track in TRACKS:
-        if track in found:
-            return track  # type: ignore[return-value]
-    return "none"
+    return storms.named_type(counts) or "none"

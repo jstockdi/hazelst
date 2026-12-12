@@ -32,13 +32,14 @@ Cranmore, Sunday River, and Sugarloaf.
 3. **Days by name.** Refer to days by weekday name ("Thursday", "Thursday
    night") or today, tonight, tomorrow. A day runs 6 AM to 6 AM, so
    "Thursday night" belongs to Thursday.
-4. **Storm type only when named.** Say clipper, coastal storm, nor'easter, or
-   inland runner only when a mountain's `storm_type` or a discussion's
-   `storm_words` names it, and name at most one per report. Say "upslope"
-   only when a day carries the `nw_upslope` tag or a discussion names
-   upslope. Otherwise describe what happens ("snow Thursday, drying Sunday").
-   A track never decides snow vs rain: a coastal low on 2026-11-25 brought ice
-   and rain.
+4. **Storm type only when named.** Name a storm type (table below) only when
+   a storm's or a mountain's `storm_type` or a discussion's `storm_words`
+   names it, and at most one per storm in `storms`. Say "upslope" only when a
+   day carries the `nw_upslope` tag or a discussion names upslope. Otherwise
+   describe what happens ("snow Thursday, drying Sunday"). When a storm's
+   `track_disagrees`, keep the forecasters' type and say the track is
+   uncertain. A track never decides snow vs rain: a coastal low on 2026-11-25
+   brought ice and rain.
 5. **Disagreement and confidence.** When a window has `nws_disagrees`, give
    the NWS number once, in plain words ("though NWS Burlington says 1″", "NWS
    has a third of that"). Never explain the report's method, the models, or
@@ -65,6 +66,39 @@ Cranmore, Sunday River, and Sugarloaf.
     that day and a day in the digest. When none is (only mixed or wet snow under
     about 2″, rain everywhere, or nothing worth chasing at an open mountain),
     there is no best bet.
+
+## Storm types
+
+What each type means for the eight mountains. It tells the reader where to
+look; the digest's numbers and precip types still decide every claim.
+
+| Type (`storm_type`) | Say | Favors | Leaves |
+|---|---|---|---|
+| `clipper` | a clipper | the northern Greens (Sugarbush, Killington, Pico), often with upslope behind it | light, dry snow; small totals |
+| `coastal` | a nor'easter, a coastal storm | Maine and New Hampshire (Sugarloaf, Sunday River, Loon, Cranmore); Stratton on a southern track | the most snow east; wind; a mixing line near the coast |
+| `miller_b` | a low that redevelops on the coast | the east once the coastal low takes over; Maine most | a slow start, then the heaviest snow late and east; a dry slot can cut Vermont's totals |
+| `st_lawrence` | a St. Lawrence low, a cutter | nobody at first | warm air and rain or mix to the summits, then upslope snow on the back side in the northern Greens |
+| `inland_runner` | an inland runner | nobody | rain to all eight; summits may hold snow or ice longer than the bases |
+| `overrunning` | overrunning snow | the whole region evenly, southern mountains first | steady, light to moderate snow ahead of a warm front; ice where the warm air wins |
+| `lake_effect` | lake-effect bands | the southern Greens (Stratton) on a westerly wind off Lake Ontario | narrow bands: big totals in one place, little nearby |
+| `ice_storm` | an ice storm, cold-air damming | nobody | freezing rain and glaze on trails and lifts |
+| `upslope` | upslope snow | Sugarbush, then Killington and Pico | fluffy snow after the front, often past model totals |
+
+## Looking ahead (days 5–14)
+
+Pattern only, from the digest's `outlook`: never an amount or a mountain.
+
+- **Negative NAO** (blocking over Greenland): lows slow down and turn up the
+  coast. Favors coastal storms and nor'easters; Maine and New Hampshire most.
+- **Negative PNA** (trough in the West, ridge in the East): lows track west of
+  the mountains. Favors St. Lawrence lows and cutters: warm, wet, then a
+  refreeze.
+- **Positive PNA** (ridge in the West, trough in the East): northwest flow.
+  Favors clippers and upslope snow in the northern Greens; cold.
+- **A storm signal** is a day when 30% or more of the ensemble members bring
+  3″ or more to at least one mountain. It is a reason to watch, not a forecast.
+- **CPC's lean** is odds, not a forecast: "leans colder" at 40%, "likely
+  colder" at 60% or more; `ec` means no lean.
 
 ## Regional patterns
 

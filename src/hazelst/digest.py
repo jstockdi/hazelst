@@ -15,11 +15,19 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from hazelst.models import Accumulation, Elevation, OpenState, PrecipType, ReportPayload
+from hazelst.models import (
+    Accumulation,
+    Elevation,
+    OpenState,
+    Outlook,
+    PrecipType,
+    ReportPayload,
+    StormType,
+    TrackType,
+)
 from hazelst.open_state import closed_on
 
 WindowKey = Literal["1d", "3d", "5d"]
-StormType = Literal["clipper", "coastal", "inland_runner", "none"]
 
 
 class _Model(BaseModel):
@@ -129,6 +137,18 @@ class DigestDiscussion(_Model):
     storm_words: list[str] = Field(default_factory=list)  # sources.discussions.STORM_WORDS keys
 
 
+class DigestStorm(_Model):
+    """One storm (storms.py, J54): its days and the type the discussions name for them.
+    `track_model` is where model pressure puts the low; `track_disagrees` flags a
+    different track from the named one."""
+
+    start: dt.date
+    end: dt.date
+    storm_type: StormType
+    track_model: TrackType | None = None
+    track_disagrees: bool = False
+
+
 class DigestVerification(_Model):
     mountain: str
     window: str
@@ -144,6 +164,8 @@ class ReportDigest(_Model):
     days: list[dt.date]
     mountains: list[DigestMountain]
     discussions: list[DigestDiscussion] = Field(default_factory=list)
+    storms: list[DigestStorm] = Field(default_factory=list)
+    outlook: Outlook | None = None  # J55: days 5-14, pattern only
     stale_models: list[str] = Field(default_factory=list)
     verification: list[DigestVerification] = Field(default_factory=list)
 
@@ -256,6 +278,17 @@ def from_payload(
             )
             for office, text in payload.discussions.items()
         ],
+        storms=[
+            DigestStorm(
+                start=s.start,
+                end=s.end,
+                storm_type=s.storm_type,
+                track_model=s.track_model,
+                track_disagrees=s.track_disagrees,
+            )
+            for s in payload.storms
+        ],
+        outlook=payload.outlook,
         stale_models=[r.model for r in payload.models if r.stale],
         verification=list(verification),
     )

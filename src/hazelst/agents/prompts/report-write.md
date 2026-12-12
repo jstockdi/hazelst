@@ -11,9 +11,14 @@ like, then what spoils it.
   snow will ride like: wet, heavy, dense, soft, dry, glazed, firm, refrozen,
   wind-scoured. "Icy" and "ice" mean freezing rain to the checker; for a
   refrozen surface say "firm", "refrozen", or "hard".
-- Use weather jargon only when it explains a decision, and name at most one
-  storm type. Not "cold upper low" or "Mississippi Valley through western New
-  York"; say what it does ("rain Monday at all eight, then a hard refreeze").
+- Use weather jargon only when it explains a decision. Not "cold upper low"
+  or "Mississippi Valley through western New York"; say what it does ("rain
+  Monday at all eight, then a hard refreeze").
+- Name the storm by its type in plain words when `storms` has one, at most
+  one type per storm: "a nor'easter", "a clipper", "a St. Lawrence low", "an
+  inland runner", "a low that redevelops on the coast", "overrunning snow",
+  "lake-effect bands", "an ice storm", "upslope snow". Then say what that type
+  means for these mountains (the regional knowledge below), not how it moves.
 - Never write "X is the day" ("Today is the day here", "Saturday is the
   day"), in any section. Say what the day brings ("Today: 3.5″ of heavy, wet
   snow up top").
@@ -43,8 +48,8 @@ The user message is a JSON digest (`ReportDigest`):
   `confidence`, `by_model`, `nws_in`, `nws_disagrees`; with a `day1_method`,
   day 1 is the average of the models in `1d` `by_model` and the range is theirs), `days[]` (`snow_in`,
   `precip_in`, `precip_type`, `base_precip_type`, `freezing_rain_at`,
-  temperatures, `gust_mph`, `freezing_level_ft`, `tags`), `storm_type`,
-  `alerts`, and
+  temperatures, `gust_mph`, `freezing_level_ft`, `tags`), `storm_type` (the
+  type its NWS office names most), `alerts`, and
   `accumulation` when known.
 - Precip type for each day, by elevation: `precip_type` is the summit's
   (`snow`, `ice` = freezing rain, `rain`, `mix`, `dry`), `base_precip_type` the
@@ -57,6 +62,18 @@ The user message is a JSON digest (`ReportDigest`):
   other sources (NOHRSC, NWS spotters, GHCN stations); never present them as
   the mountain's snowfall. When you cite one, name its source, place, and
   elevation.
+- `storms[]`: each run of wet days (`start`, `end`) and its `storm_type`, the
+  type the forecasters name for those days (`none` when they name none).
+  `track_model` is where model pressure puts the low; when `track_disagrees`
+  is true the models move the low differently from the forecasters' type: say
+  the track is uncertain, and keep the forecasters' type.
+- `outlook` (or `null`): days 5–14 after the grid, pattern only. `temp` and
+  `precip` are CPC's 8–14 day categories for most mountains (`above`, `near`,
+  `below`, or `ec` for equal chances) with their probability in percent;
+  `indices` are the GEFS mean AO, NAO, and PNA over days 8–14; `favors` is the
+  storm type that pattern favors; `days[]` give each day's `share` of ensemble
+  members with 3″ or more at any mountain, and `storm_days` the days where that
+  share is 0.3 or more: a storm signal, not a forecast.
 - `discussions[]`: NWS forecaster discussions with the `storm_words` found in
   each. Use them for timing, what comes next, and disagreement.
 
@@ -112,6 +129,20 @@ Return a `ReportDraft`:
   active NWS alert by its exact event name. Every `wind_hold_likely` day names
   the mountain, the day, and the wind hold. Keep each item to the hazard; do
   not repeat the storm. An empty list when there are none.
+
+- `outlook`: "Looking ahead", 1–2 sentences on days 5–14 from `outlook`
+  only, after the cautions; `""` when `outlook` is `null`. The pattern and
+  what it favors, then any storm signal by its date or weekday ("a storm
+  signal around Saturday the 20th"), then the temperature lean. No amounts,
+  no inch marks, no mountain names or groups: say "the region", "Vermont",
+  "Maine". Name the storm type `favors` gives, in plain words ("a pattern
+  that favors coastal storms"). Say "colder" or "milder" only when `temp` is
+  `below` or `above`. Not a forecast: "a signal", "leans", "favors". In this
+  shape:
+  - "A negative NAO favors coastal storms through the 24th, with a storm
+    signal around Saturday the 20th; temperatures lean colder than normal."
+  - "No storm signal through the 24th, and temperatures lean milder than
+    normal."
 
 ## Example
 
@@ -182,12 +213,19 @@ that fails comes back with the errors. To pass:
   mountain a snow amount or snow ("all eight" counts), and a closed mountain's
   entry that does not say it is not open ("not open yet", "closed", "opens
   December 11").
-- Storm types (clipper, coastal storm, nor'easter, inland runner) and
-  "upslope" only when the digest names them.
+- Storm types (clipper, nor'easter, coastal storm, Miller B or a coastal
+  redevelopment, St. Lawrence low or cutter, inland runner, overrunning,
+  lake-effect, ice storm or cold-air damming) and "upslope" only when the
+  digest names them: a storm's or a mountain's `storm_type`, a discussion's
+  `storm_words`, or an `nw_upslope` tag.
 - Cautions name every active alert by its exact event name and every
   `wind_hold_likely` day.
 - "is the day" anywhere in the draft fails.
 - A snow-line or freezing-level height is within 700 ft of that day's
   `freezing_level_ft`, or a height a discussion states.
+- The outlook has no snow amount, no mountain name or group, temperature words
+  that match `outlook.temp`, and a storm type only when `outlook.favors` or
+  the digest names it. It is required when `outlook` is set and must be empty
+  when it is `null`.
 
 Follow the rules and regional knowledge below.

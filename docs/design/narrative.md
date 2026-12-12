@@ -7,7 +7,9 @@ Sugarloaf win the holiday weekend") is produced by Claude from four inputs:
    written by forecasters, they name the system, its track, timing, precip type,
    and confidence. This is what tells us "clipper" vs "coastal" vs "rain-on-ice".
 2. **Pattern tags** from `tags.py` — deterministic checks on the model data
-   (upslope, mixing, freezing rain, wind holds, storm type).
+   (upslope, mixing, freezing rain, wind holds), and the storms (`storms.py`,
+   J54): each run of wet days with the type the discussions name for it and a
+   model pressure track check.
 3. **Per-mountain numbers** — 1d / 3d / 5d forecast, ranges, accumulation.
    The digest's accumulation is what each resort reported (`last7_in`,
    `season_in`, `base_in`; `null` = no report). Other sources for the same
@@ -40,8 +42,16 @@ week's weather. The full sample run is in [the sample run](../experiments/2026-1
   explain or doubt it. Each mountain is 1–2 sentences starting with its best
   day ("dry otherwise" for the rest); cautions are one item per day. Never
   explain the method or the models, and never write "X is the day".
-- Name a storm type only if `storm_type` or a discussion names it. Otherwise
-  describe what happens ("snow Thursday, drying Sunday").
+- Looking ahead (J55): 1–2 sentences after the cautions on days 5–14, from the
+  digest's `outlook` only (forecast-method.md, Outlook): the pattern and the
+  storm type it favors, any storm signal by date, and CPC's temperature lean.
+  No amounts and no mountain names; empty when the digest has no outlook.
+- Name a storm type only if a storm's or a mountain's `storm_type` or a
+  discussion names it, at most one per storm (J54; forecast-method.md, Storm
+  types), and say what the type means for these mountains (SKILL.md, Storm
+  types). When a storm's `track_disagrees`, keep the forecasters' type and say
+  the track is uncertain. Otherwise describe what happens ("snow Thursday,
+  drying Sunday").
 - Precip type words (snow, ice, freezing rain, rain, mix) must match the
   mountain-day's type at the elevation the phrase names: `precip_type`
   (summit) or `base_precip_type` (base); freezing rain matches where

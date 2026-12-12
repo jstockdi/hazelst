@@ -11,6 +11,7 @@ from hazelst.models import (
     Forecast,
     HourForecast,
     MountainReport,
+    Outlook,
     ReportPayload,
     VerificationSummary,
 )
@@ -37,6 +38,7 @@ def build_payload(
     verification: VerificationSummary | None = None,
     open_states: Mapping[str, MountainOpen] | None = None,
     hourly: Mapping[str, Sequence[HourForecast]] | None = None,
+    outlook: Outlook | None = None,
 ) -> ReportPayload:
     alerts = alerts or {}
     hourly = hourly or {}
@@ -78,6 +80,8 @@ def build_payload(
             office: discussions.summary(text) for office, text in (discussion_texts or {}).items()
         },
         storm_words=forecast.storm_words,
+        storms=forecast.storms,
+        outlook=outlook,
         sources_unavailable=list(sources_unavailable),
         notes=list(notes),
         verification=verification,
