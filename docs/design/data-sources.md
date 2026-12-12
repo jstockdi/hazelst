@@ -148,6 +148,19 @@ past seasons (the test fixtures in `tests/fixtures/storms`).
 | `massena` | 44.93, −74.89 | the St. Lawrence Valley |
 | `montreal` | 45.5, −73.57 | the St. Lawrence Valley, north of the border |
 
+### Outlook (J55, verified live 2026-12-12)
+
+Collected by `ingest-forecast` once a day: a source with a successful fetch on
+the local date is skipped (`jobs.collect_outlook`). Collection only: a failure
+is recorded in `fetch` and never fails the ingest; the outlook then leaves
+that input out. Read by `outlook.load` only.
+
+| Input | Request | Kept |
+|-------|---------|------|
+| CPC 8–14 day outlook (`cpc_outlook`) | NOAA's map service `.../outlooks/cpc_8_14_day_outlk/MapServer/{0,1}/query`, layer 0 temperature and 1 precipitation, `geometry=<lon>,<lat>`, `esriGeometryPoint`, `inSR=4326`, `outFields=fcst_date,start_date,end_date,prob,cat`, `returnGeometry=false`, `f=json`: one request per mountain and layer (16). Updated daily at 3 PM ET | category (`Above` / `Below` / `Normal` / `EC` → `above` / `below` / `near` / `ec`) and probability (%), issue and valid dates (epoch ms, UTC dates) |
+| Teleconnections (`cpc_teleconnection`) | `https://ftp.cpc.ncep.noaa.gov/cwlinks/norm.daily.{ao.gefs.z1000,nao.gefs.z500,pna.gefs.z500}.120days.csv`: `lead,member,time,<idx>_index,valid_time`, 120 days of inits × 16 leads × 31 members (~2.7 MB each, ~0.9 MB gzipped). The newest init is a day before the fetch | the newest init's members' mean per valid date (16 rows per index) |
+| Ensemble snow (`open_meteo_ensemble`) | `https://ensemble-api.open-meteo.com/v1/ensemble`, every mountain's summit in one call, `daily=snowfall_sum`, `models=gfs05,ecmwf_ifs025`, `forecast_days=15`, `timezone=America/New_York`, `precipitation_unit=inch`. GEFS 0.25° (`gfs025`) stops at day 10, so the 0.5° GEFS (35 days) is used; ECMWF ENS covers 15 days. Variables are `snowfall_sum_<suffix>` (control) and `snowfall_sum_memberNN_<suffix>` with suffixes `ncep_gefs05` (31 members) and `ecmwf_ifs025_ensemble` (51) | per model and day: members with a value and members with 3″ or more at any mountain |
+
 ### Precipitation-type fields (J40, verified live 2026-11-28)
 
 Collected at every `ingest-forecast`, at summit and base, into
