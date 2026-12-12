@@ -357,6 +357,33 @@ Forecast API): the 2026-01-05 clipper (`clipper`, track `none`), the
 2026-02-10 transfer (`miller_b` / `miller_b`), and the 2026-02-22 nor'easter
 (`coastal` / `coastal`, 971 hPa near the benchmark).
 
+## Outlook (J55)
+
+`outlook.py`, at report time, from the newest inputs `ingest-forecast` stored
+within two days before the edition (`sources/outlook.py`; data-sources.md,
+Outlook). It covers days 5–14 (the report day is day 1; the grid shows days
+1–4) and carries no amounts.
+
+- **CPC 8–14 day outlook**: the temperature and precipitation category most
+  mountains have (`above`, `near`, `below`, `ec`; ties go to a lean), the mean
+  probability of the mountains with it, and CPC's valid dates.
+- **Teleconnections**: the GEFS members' mean AO, NAO, and PNA, averaged over
+  days 8–14. **The pattern favors** `coastal` when the NAO ≤ −0.5 (blocking),
+  else `st_lawrence` when the PNA ≤ −0.5 (trough West, ridge East), else
+  `clipper` when the PNA ≥ 0.5 (ridge West, northwest flow), else nothing.
+- **Storm signal**: for each day, the share of ensemble members (GEFS 0.5°,
+  31; ECMWF ENS 0.25°, 51) with 3″ or more at any mountain's summit, each
+  model counted once (the mean of the two shares). A day at 0.3 or more is a
+  `storm_day`. Starting point; tune it with the scores.
+- **Scoring (later)**: the payload keeps `storm_days` and `temp` so a later
+  job can score them against the resorts' reports and observed temperatures.
+
+The writer turns it into "Looking ahead" (narrative.md), and `report-check`
+rejects an amount, a mountain name or group, a temperature word CPC's
+category does not support ("colder" needs `below`, "milder" `above`; a cold
+front is not a temperature claim), and a storm type neither the pattern nor
+the digest names.
+
 ## Precip type (per mountain per day, at the summit and at the base)
 
 Computed in code (`tags.day_precip`); the page and the narrative read it,

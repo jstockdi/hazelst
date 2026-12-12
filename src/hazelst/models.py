@@ -120,6 +120,31 @@ class Storm(_Model):
     track_disagrees: bool = False
 
 
+class OutlookDay(_Model):
+    """One outlook day: the share of ensemble members with 3″+ at any mountain (0-1)."""
+
+    date: date
+    share: float
+
+
+class Outlook(_Model):
+    """The "Looking ahead" inputs for days 5-14 (outlook.py, J55). Pattern only: no
+    amounts. `storm_days` and `temp` are what a later score checks."""
+
+    start: date  # day 5
+    end: date  # day 14
+    temp: Literal["above", "near", "below", "ec"] | None = None  # CPC 8-14, most mountains
+    temp_prob: float | None = None
+    precip: Literal["above", "near", "below", "ec"] | None = None
+    precip_prob: float | None = None
+    cpc_from: date | None = None
+    cpc_to: date | None = None
+    indices: dict[str, float] = {}  # ao / nao / pna: GEFS mean over days 8-14
+    favors: StormType | None = None  # the storm type the pattern favors
+    days: list[OutlookDay] = []  # days 5-14
+    storm_days: list[date] = []  # days whose share reaches outlook.SIGNAL_SHARE
+
+
 class ModelRun(_Model):
     """A model's run as used by one derive: its age at `as_of` and whether it was used."""
 
@@ -282,6 +307,7 @@ class ReportPayload(_Model):
     discussions: dict[str, str] = {}  # office -> summary text
     storm_words: dict[str, list[str]] = {}
     storms: list[Storm] = []  # J54: each storm's days and type; empty before J54
+    outlook: Outlook | None = None  # J55: days 5-14; None before J55 or with no inputs
     sources_unavailable: list[str] = []
     notes: list[str] = []  # edition notes, e.g. published without ECMWF 06Z (JSON only, J35)
     verification: VerificationSummary | None = None  # the newest verified date before this one

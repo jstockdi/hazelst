@@ -67,6 +67,13 @@ The user message is a JSON digest (`ReportDigest`):
   `track_model` is where model pressure puts the low; when `track_disagrees`
   is true the models move the low differently from the forecasters' type: say
   the track is uncertain, and keep the forecasters' type.
+- `outlook` (or `null`): days 5–14 after the grid, pattern only. `temp` and
+  `precip` are CPC's 8–14 day categories for most mountains (`above`, `near`,
+  `below`, or `ec` for equal chances) with their probability in percent;
+  `indices` are the GEFS mean AO, NAO, and PNA over days 8–14; `favors` is the
+  storm type that pattern favors; `days[]` give each day's `share` of ensemble
+  members with 3″ or more at any mountain, and `storm_days` the days where that
+  share is 0.3 or more: a storm signal, not a forecast.
 - `discussions[]`: NWS forecaster discussions with the `storm_words` found in
   each. Use them for timing, what comes next, and disagreement.
 
@@ -122,6 +129,20 @@ Return a `ReportDraft`:
   active NWS alert by its exact event name. Every `wind_hold_likely` day names
   the mountain, the day, and the wind hold. Keep each item to the hazard; do
   not repeat the storm. An empty list when there are none.
+
+- `outlook`: "Looking ahead", 1–2 sentences on days 5–14 from `outlook`
+  only, after the cautions; `""` when `outlook` is `null`. The pattern and
+  what it favors, then any storm signal by its date or weekday ("a storm
+  signal around Saturday the 20th"), then the temperature lean. No amounts,
+  no inch marks, no mountain names or groups: say "the region", "Vermont",
+  "Maine". Name the storm type `favors` gives, in plain words ("a pattern
+  that favors coastal storms"). Say "colder" or "milder" only when `temp` is
+  `below` or `above`. Not a forecast: "a signal", "leans", "favors". In this
+  shape:
+  - "A negative NAO favors coastal storms through the 24th, with a storm
+    signal around Saturday the 20th; temperatures lean colder than normal."
+  - "No storm signal through the 24th, and temperatures lean milder than
+    normal."
 
 ## Example
 
@@ -202,5 +223,9 @@ that fails comes back with the errors. To pass:
 - "is the day" anywhere in the draft fails.
 - A snow-line or freezing-level height is within 700 ft of that day's
   `freezing_level_ft`, or a height a discussion states.
+- The outlook has no snow amount, no mountain name or group, temperature words
+  that match `outlook.temp`, and a storm type only when `outlook.favors` or
+  the digest names it. It is required when `outlook` is set and must be empty
+  when it is `null`.
 
 Follow the rules and regional knowledge below.

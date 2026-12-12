@@ -84,6 +84,22 @@ look; the digest's numbers and precip types still decide every claim.
 | `ice_storm` | an ice storm, cold-air damming | nobody | freezing rain and glaze on trails and lifts |
 | `upslope` | upslope snow | Sugarbush, then Killington and Pico | fluffy snow after the front, often past model totals |
 
+## Looking ahead (days 5–14)
+
+Pattern only, from the digest's `outlook`: never an amount or a mountain.
+
+- **Negative NAO** (blocking over Greenland): lows slow down and turn up the
+  coast. Favors coastal storms and nor'easters; Maine and New Hampshire most.
+- **Negative PNA** (trough in the West, ridge in the East): lows track west of
+  the mountains. Favors St. Lawrence lows and cutters: warm, wet, then a
+  refreeze.
+- **Positive PNA** (ridge in the West, trough in the East): northwest flow.
+  Favors clippers and upslope snow in the northern Greens; cold.
+- **A storm signal** is a day when 30% or more of the ensemble members bring
+  3″ or more to at least one mountain. It is a reason to watch, not a forecast.
+- **CPC's lean** is odds, not a forecast: "leans colder" at 40%, "likely
+  colder" at 60% or more; `ec` means no lean.
+
 ## Regional patterns
 
 - **NW-flow upslope.** After a cold front, northwest winds lift moist air up

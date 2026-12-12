@@ -186,8 +186,11 @@ def test_ingest_stores_the_fields_after_the_forecast(tmp_path: Path) -> None:
     summary, conn = run_ingest(tmp_path, client_with(watch))
     assert summary["open_meteo_precip"]["status"] == "ok"
     assert "errors" not in summary["open_meteo_precip"]
-    # After every request for an existing field; only the track points' (J54) follows.
-    assert order.count(True) == 6 and order[-7:] == [True] * 6 + [False]
+    # After every request for an existing field; only the track points (J54) and the
+    # outlook's inputs (J55) follow.
+    first = order.index(True)
+    assert order[first : first + 6] == [True] * 6 and order.count(True) == 6
+    assert not any(order[first + 6 :]) and not any(order[:first])
     models = dict(conn.execute("SELECT model, count(*) FROM forecast_precip GROUP BY 1"))
     assert models == summary["open_meteo_precip"]["forecast_precip"]
     assert set(models) == set(open_meteo.KNOWN_MODELS)
