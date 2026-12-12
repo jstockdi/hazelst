@@ -129,6 +129,25 @@ every window uses one GEM. Stored rows of
 `gfs_seamless` and `gem_seamless` stay (row 9) but no reader counts them
 (`open_meteo.KNOWN_MODELS`).
 
+### Storm track points (J54, verified live 2026-12-12)
+
+One request per `ingest-forecast`, after the precipitation-type fields
+(`sources/open_meteo_track.py`, `fetch.source = open_meteo_track`): GFS
+(`models=gfs_global`) `hourly=pressure_msl` at five points in one call
+(latitudes and longitudes comma-separated, `past_days=1`, `forecast_days=7`,
+`timezone=GMT`), stored in `forecast_pressure`. About 26 KB per call. A
+failure is recorded in `fetch` and never fails the ingest; the storms then
+carry no model track. The Historical Forecast API serves the same variable for
+past seasons (the test fixtures in `tests/fixtures/storms`).
+
+| Point | Lat, lon | Stands for |
+|-------|----------|------------|
+| `benchmark` | 40.0, −70.0 | the coastal track (the 40/70 benchmark) |
+| `gulf_of_maine` | 43.5, −68.5 | a coastal low redeveloping or passing east |
+| `albany` | 42.65, −73.75 | the Hudson: an inland runner |
+| `massena` | 44.93, −74.89 | the St. Lawrence Valley |
+| `montreal` | 45.5, −73.57 | the St. Lawrence Valley, north of the border |
+
 ### Precipitation-type fields (J40, verified live 2026-11-28)
 
 Collected at every `ingest-forecast`, at summit and base, into

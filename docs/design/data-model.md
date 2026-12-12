@@ -23,7 +23,7 @@ the lock writes no `run` row.
 | Layer | Tables | Written by | Mutable? |
 |-------|--------|------------|----------|
 | **Raw** | `run`, `fetch` | every job | append-only |
-| **Normalized** | `forecast_hourly`, `forecast_precip`, `model_grid`, `nws_grid`, `discussion`, `alert`, `observation`, `snow_report` | ingest jobs, from `fetch` | append-only; rebuildable from Raw |
+| **Normalized** | `forecast_hourly`, `forecast_precip`, `forecast_pressure`, `model_grid`, `nws_grid`, `discussion`, `alert`, `observation`, `snow_report` | ingest jobs, from `fetch` | append-only; rebuildable from Raw |
 | **Derived** | `forecast_window`, `forecast_day`, `verification`, `skill`, `snow_ratio`, `method_gate` | build / verify / learn jobs | recomputed |
 | **Published** | `report`, `agent_call` | build job | append-only (new version per rerun) |
 | **Sent** | `signal_post` | scheduler (J46) | one row per date and kind; status changes only |
@@ -86,6 +86,14 @@ CREATE TABLE forecast_precip (               -- migration 0008 (J40): precipitat
   snow_prob_pct INT, rain_prob_pct INT, freezing_rain_prob_pct INT, ice_pellets_prob_pct INT,
   snow_water_in REAL,
   PRIMARY KEY (fetch_id, mountain, model, elevation, valid_at)
+) WITHOUT ROWID;
+CREATE TABLE forecast_pressure (             -- migration 0013 (J54): GFS sea-level pressure at the track points; read by derive for the storms' model track only
+  fetch_id INT REFERENCES fetch,            -- fetch.source 'open_meteo_track'
+  point TEXT,                               -- open_meteo_track.POINTS: benchmark, gulf_of_maine, albany, massena, montreal
+  model TEXT,
+  valid_at TEXT,
+  pressure_hpa REAL,
+  PRIMARY KEY (fetch_id, point, model, valid_at)
 ) WITHOUT ROWID;
 CREATE TABLE model_grid (                   -- migration 0008 (J40): reference data from `hazelst elevations model-grid`
   model TEXT, mountain TEXT REFERENCES mountain,

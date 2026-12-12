@@ -60,7 +60,6 @@ Rule = Literal[
 ]
 
 SNOW_TOLERANCE_IN = 0.5
-TRACKS = ("clipper", "coastal", "inland_runner")
 
 
 @dataclass(frozen=True)
@@ -130,7 +129,24 @@ ELEVATION_WORDS: tuple[tuple[Elevation, re.Pattern[str]], ...] = (
 STORM_TYPE_WORDS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("clipper", re.compile(r"\bclipper\b", re.I)),
     ("coastal", re.compile(r"nor[’']?easter|coastal (?:low|storm|system)", re.I)),
-    ("inland_runner", re.compile(r"inland runner|lakes cutter|\bcutter\b", re.I)),
+    (
+        "miller_b",
+        re.compile(
+            r"miller[- ]b\b|redevelop\w* (?:off|along|on) the coast|coastal redevelopment"
+            r"|secondary (?:low|storm)|transfers? (?:its )?energy",
+            re.I,
+        ),
+    ),
+    (
+        "st_lawrence",
+        re.compile(
+            r"(?:st\.?|saint) lawrence (?:valley )?(?:low|track|storm|system)|\bcutter\b", re.I
+        ),
+    ),
+    ("inland_runner", re.compile(r"inland runner|appalachian runner", re.I)),
+    ("overrunning", re.compile(r"overrunning", re.I)),
+    ("lake_effect", re.compile(r"lake[- ](?:effect|enhanced)", re.I)),
+    ("ice_storm", re.compile(r"ice storm|cold[- ]air damming", re.I)),
     ("upslope", re.compile(r"\bupslope\b", re.I)),
 )
 
@@ -916,6 +932,7 @@ def supported_storm_words(digest: ReportDigest) -> set[str]:
     supported: set[str] = {
         m.storm_type for m in digest.mountains if m.storm_type not in (None, "none")
     }
+    supported.update(s.storm_type for s in digest.storms if s.storm_type != "none")
     for d in digest.discussions:
         supported.update(d.storm_words)
     if any("nw_upslope" in day.tags for m in digest.mountains for day in m.days):
