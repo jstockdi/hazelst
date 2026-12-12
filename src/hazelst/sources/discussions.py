@@ -53,8 +53,8 @@ STORM_WORDS: tuple[tuple[str, str], ...] = (
         r"(?:low|system|storm|cyclone|center)\b[^.]{0,40}\b(?:track|move|lift|pass|ride|head)\w*"
         r"\b[^.]{0,40}\b(?:st\.?|saint) lawrence"
         r"|(?:low|system|storm|cyclone)\b[^.]{0,40}\b(?:track|pass|cross|mov|lift)\w*"
-        r" (?:well )?(?:to (?:our|the) (?:north)?west|(?:west|north) of (?:our|the)"
-        r" (?:region|area|forecast area|international border))"
+        r" (?:just |well |far )?(?:to (?:our|the) (?:north)?west|(?:west|north) of"
+        r" (?:(?:our|the) (?:region|area|forecast area|international border)|new england))"
         r"|low track (?:north of the international border|out of the great lakes)"
         r"|lakes? cutter|great lakes (?:low|cutter)|\bcutter\b|north of montreal",
     ),
@@ -209,6 +209,7 @@ WEEKEND = re.compile(r"\bweekend\b", re.IGNORECASE)
 # The discussions the report reads are issued on the report day: today is day 0.
 TODAY = re.compile(r"\b(?:today|tonight|this (?:morning|afternoon|evening))\b", re.IGNORECASE)
 TOMORROW = re.compile(r"\btomorrow\b", re.IGNORECASE)
+NEXT = re.compile(r"\bnext\s+(weekend|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\b", re.IGNORECASE)
 SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z])")
 # The days a forecaster section covers when a sentence names none, as indexes into the
 # report's days: the near term is through tonight, the short term the next two days,
@@ -228,26 +229,44 @@ class Mention(NamedTuple):
     days: frozenset[int]
 
 
-def _sentence_days(sentence: str, days: Sequence[str], default: frozenset[int]) -> frozenset[int]:
-    """Indexes into `days` (weekday names, lower case) the sentence names, else `default`."""
+def _first(days: Sequence[str], name: str, start: int) -> set[int]:
+    """The first index from `start` whose weekday is `name`, as a set (empty: none)."""
+    return set([i for i in range(start, len(days)) if days[i] == name][:1])
+
+
+def _sentence_days(sentence: str, days: Sequence[str]) -> frozenset[int] | None:
+    """Indexes into `days` (weekday names, lower case) the sentence names; None when it
+    names no day, empty when every day it names is past the report. A weekday is its first
+    occurrence; "next Monday" its first from day 2 on; "next weekend" the first weekend
+    whose Saturday is day 2 or later."""
+    nexts = {m.group(1).lower() for m in NEXT.finditer(sentence)}
     named = {m.group(1).lower() + "day" for m in WEEKDAY.finditer(sentence)}
+    found: set[int] = set()
+    for name in named:
+        found |= _first(days, name, 2 if name in nexts else 0)
     if WEEKEND.search(sentence):
-        named |= {"saturday", "sunday"}
-    found = {i for i, d in enumerate(days) if d in named}
+        start = 2 if "weekend" in nexts else 0
+        if sat := _first(days, "saturday", start):
+            found |= sat | ({min(sat) + 1} & set(range(len(days))))
+        elif start == 0:
+            found |= _first(days, "sunday", 0)  # the report starts on a Sunday
     if TODAY.search(sentence):
         found.add(0)
     if TOMORROW.search(sentence) and len(days) > 1:
         found.add(1)
-    return frozenset(found) or default
+    if found or named or WEEKEND.search(sentence):
+        return frozenset(found)
+    return None
 
 
 def dated_mentions(text: str, days: Sequence[str]) -> list[Mention]:
     """Each storm type named in the forecaster's sections, sentence by sentence, with the
     report days the sentence is about (`days`: each report day's weekday name, report day
     first). A sentence that names no day is about the days the paragraph named last, or,
-    before any, its section's days (`SECTION_DAYS`). Negated mentions are left out."""
+    before any, its section's days (`SECTION_DAYS`). A sentence about days past the report,
+    and the paragraph's sentences after it that name no day, are left out, as are negated
+    mentions."""
     days = [d.lower() for d in days]
-    empty: frozenset[int] = frozenset()
     out: list[Mention] = []
     for section in SECTION_START.split(text):
         head = _head(section)
@@ -257,9 +276,13 @@ def dated_mentions(text: str, days: Sequence[str]) -> list[Mention]:
         default = frozenset(range(len(days))[lo:hi])
         body = normalize_whitespace(section.replace("&&", ""))
         for paragraph in body.split("\n\n"):
-            current = default
+            current: frozenset[int] | None = default
             for sentence in SENTENCE_END.split(paragraph):
-                current = _sentence_days(sentence, days, empty) or current
+                named = _sentence_days(sentence, days)
+                if named is not None:
+                    current = named or None
+                if current is None:
+                    continue
                 for storm_type in STORM_TYPES:
                     out += [Mention(storm_type, current)] * _named(storm_type, sentence)
     return out

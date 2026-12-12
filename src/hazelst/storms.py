@@ -11,7 +11,8 @@ The model track is a check, not the type: GFS sea-level pressure at fixed points
 (`sources.open_meteo_track.POINTS`) says where the low passes. Each point's dip is
 its lowest pressure in the storm's hours below the straight line between its
 pressure 12 hours before and 12 hours after them; the low passes nearest the
-deepest dip.
+deepest dip. A broad, deep low dips every point about alike; then the group with the
+lower pressure in the storm's hours, by `CLEAR_HPA`, has the track.
 """
 
 from __future__ import annotations
@@ -122,6 +123,28 @@ def dip(
     return Dip(point, round(below(t, p), 1), t)
 
 
+def lowest(
+    point: str, series: Sequence[tuple[datetime, float]], a: datetime, b: datetime
+) -> Dip | None:
+    """The point's lowest pressure in [a, b), in hPa (not below a baseline)."""
+    inside = [(t, p) for t, p in series if a <= t < b]
+    if not inside:
+        return None
+    t, p = min(inside, key=lambda r: r[1])
+    return Dip(point, p, t)
+
+
+def _deeper(coast: Sequence[Dip], inland: Sequence[Dip]) -> TrackType | None:
+    """The group whose lowest value is `CLEAR_HPA` below the other's; None if neither."""
+    c = min(coast, key=lambda d: d.hpa)
+    i = min(inland, key=lambda d: d.hpa)
+    if c.hpa <= i.hpa - CLEAR_HPA:
+        return "coastal"
+    if i.hpa <= c.hpa - CLEAR_HPA:
+        return "inland_runner" if i.point == RUNNER_POINT else "st_lawrence"
+    return None
+
+
 def model_track(
     pressure: Mapping[str, Sequence[tuple[datetime, float]]], a: datetime, b: datetime
 ) -> TrackType | None:
@@ -137,11 +160,16 @@ def model_track(
         return "none"
     if c.hpa <= TRANSFER_HPA and i.hpa <= TRANSFER_HPA and c.at - i.at >= TRANSFER_LAG:
         return "miller_b"
-    if c.hpa <= i.hpa - CLEAR_HPA:
-        return "coastal"
-    if i.hpa <= c.hpa - CLEAR_HPA:
-        return "inland_runner" if i.point == RUNNER_POINT else "st_lawrence"
-    return "none"
+    if track := _deeper(coast, inland):
+        return track
+    lows = {p: d for p, s in pressure.items() if (d := lowest(p, s, a, b)) is not None}
+    return (
+        _deeper(
+            [lows[p] for p in COASTAL_POINTS if p in lows],
+            [lows[p] for p in INLAND_POINTS if p in lows],
+        )
+        or "none"
+    )
 
 
 def disagrees(storm_type: StormType, track: TrackType | None) -> bool:
