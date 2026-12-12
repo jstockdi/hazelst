@@ -311,7 +311,7 @@ carries its days, its type, and a model track check
 | `clipper` | track | "clipper" |
 | `coastal` | track | "nor'easter", "coastal low / storm / system", "offshore low", "benchmark" |
 | `miller_b` | track | "Miller B", "energy transfers", "transfers to a secondary / coastal low", a redeveloping or secondary low with "coast", "Gulf of Maine", or "offshore" in the same sentence |
-| `st_lawrence` | track | a low that tracks, passes, or rides into the St. Lawrence Valley; a low that tracks to our west or northwest, or north of the area or the border; "cutter", "Great Lakes low" |
+| `st_lawrence` | track | a low that tracks, passes, or rides into the St. Lawrence Valley; a low that tracks (just, well) to our west or northwest, west of New England, or north of the area or the border; "cutter", "Great Lakes low" |
 | `inland_runner` | track | "inland runner", "Appalachian runner", tracking up the Hudson, Connecticut, or Appalachians, "through the eastern" U.S. |
 | `overrunning` | process | "overrunning", "isentropic lift / ascent" |
 | `lake_effect` | process | "lake effect", "lake enhanced" |
@@ -327,7 +327,12 @@ A place is not a type: "the St. Lawrence Valley" alone is a forecast zone, and
   A sentence is about the report days it names (weekdays, "weekend", "today",
   "tonight", "tomorrow"); one that names none is about the days its paragraph
   named last, or before any, its section's days (near term: day 1; short term:
-  days 2–3; long term: day 4 on; none in a summary section). A negated mention
+  days 2–3; long term: day 4 on; none in a summary section). A weekday is its
+  first in the report; "next Monday" its first from day 3 on; "next weekend"
+  the first weekend whose Saturday is day 3 or later. A sentence about days
+  past the report (GYX on a Saturday: "late in the week or early next
+  weekend"), and the paragraph's undated sentences after it, count for no
+  storm. A negated mention
   ("the lack of cold air damming", "no clipper") does not count. A storm counts the sentences about its days; with no such sentence
   and one storm in the report, the sentences about no day. The type is
   `miller_b` when a transfer is named beside another track; else the
@@ -342,8 +347,11 @@ A place is not a type: "the St. Lawrence Valley" alone is a forecast zone, and
   hours after them. With the deepest coastal dip C and the deepest inland dip
   I: both shallower than −5 hPa: `none`; both −6 hPa or deeper and C at least
   6 hours after I: `miller_b`; C at least 3 hPa deeper: `coastal`; I at least
-  3 hPa deeper: `inland_runner` at Albany, else `st_lawrence`; otherwise
-  `none`. No pressure rows: `null`. A clipper is a weak St. Lawrence-track low
+  3 hPa deeper: `inland_runner` at Albany, else `st_lawrence`. A broad, deep
+  low dips every point about alike; then the same 3 hPa rule runs on each
+  group's lowest pressure in the storm's hours (Dec 15, 2026: dips all −23 to
+  −29 hPa, but Massena 992 hPa against the Gulf of Maine's 999: `st_lawrence`).
+  Neither group clear: `none`. No pressure rows: `null`. A clipper is a weak St. Lawrence-track low
   and usually dips too little to show.
 - **Disagreement.** `track_disagrees` when the type and the model track are
   both tracks and differ (`clipper` and `st_lawrence` agree). The writer then

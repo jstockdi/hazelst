@@ -91,6 +91,11 @@ def mentions(day: date) -> list[dz.Mention]:
         ("The low is expected to pass over the northern St. Lawrence Valley.", "st_lawrence"),
         ("The primary low pressure system tracks to our west.", "st_lawrence"),
         (
+            "Enhanced convergence closer to the center of the low as it tracks just to our west.",
+            "st_lawrence",
+        ),
+        ("A storm will track west of New England and bring a soaking rainfall.", "st_lawrence"),
+        (
             "Low pressure passing well north of the forecast area brings a cold front.",
             "st_lawrence",
         ),
@@ -167,6 +172,42 @@ def test_a_sentence_without_a_day_takes_the_paragraphs_last_day() -> None:
         dz.Mention("miller_b", frozenset({2})),
         dz.Mention("clipper", frozenset()),  # a new paragraph starts undated
     ]
+
+
+SAT_DAYS = ["Saturday", "Sunday", "Monday", "Tuesday", "Wednesday"]
+
+
+@pytest.mark.parametrize(
+    ("sentence", "days", "want"),
+    [
+        ("A clipper brings snow Monday.", SAT_DAYS, {2}),
+        ("A clipper brings snow next Monday.", SAT_DAYS, {2}),
+        ("A clipper brings snow this weekend.", SAT_DAYS, {0, 1}),
+        ("A clipper brings snow this weekend.", ["Sunday", "Monday"], {0}),
+        ("A clipper brings snow next weekend.", DAYS, {2, 3}),
+        ("A clipper brings snow Saturday.", [*SAT_DAYS, "Thursday", "Friday", "Saturday"], {0}),
+        (
+            "A clipper brings snow next Saturday.",
+            [*SAT_DAYS, "Thursday", "Friday", "Saturday"],
+            {7},
+        ),
+    ],
+)
+def test_a_weekday_is_its_first_occurrence(sentence: str, days: list[str], want: set[int]) -> None:
+    text = f"\n.DISCUSSION...\n{sentence}\n"
+    assert dz.dated_mentions(text, days) == [dz.Mention("clipper", frozenset(want))]
+
+
+def test_days_past_the_report_name_no_storm() -> None:
+    # GYX, 2026-12-12 (a Saturday): the week-end coastal storm is past the report's days,
+    # and the paragraph's next sentence carries those days, not the section's.
+    text = (
+        "\n.LONG TERM /MONDAY THROUGH FRIDAY/...\nRain Tuesday with a low that tracks to our"
+        " west.\n\nThere is a moderate chance of a coastal storm late in the week or early"
+        " next weekend. Ensemble guidance keeps a coastal storm in play.\n\nFriday's"
+        " nor'easter may be close.\n"
+    )
+    assert dz.dated_mentions(text, SAT_DAYS) == [dz.Mention("st_lawrence", frozenset({3}))]
 
 
 @pytest.mark.parametrize(
@@ -287,6 +328,31 @@ def test_no_flag_for_processes_clippers_or_no_track() -> None:
     assert not storms.disagrees("coastal", "none")
     assert not storms.disagrees("coastal", None)
     assert storms.disagrees("inland_runner", "coastal")
+
+
+def test_a_broad_deep_low_takes_the_track_of_the_lower_pressure() -> None:
+    # 2026-12-15: every point dips 23-29 hPa below its baseline, about alike, but the
+    # low's center passes Massena (992 hPa) while the Gulf of Maine bottoms at 999.
+    # Here the two dip the same 28 hPa from different baselines.
+    start = datetime(2026, 12, 13, 18, tzinfo=UTC)
+    hours = [start + timedelta(hours=h) for h in range(96)]
+
+    def series(base: float, low: float, hour: int) -> list[tuple[datetime, float]]:
+        return [
+            (t, base - (base - low) * max(0, 1 - abs(h - hour) / 30)) for h, t in enumerate(hours)
+        ]
+
+    pressure = {
+        "albany": series(1022.0, 998.0, 36),
+        "massena": series(1020.0, 992.0, 36),
+        "montreal": series(1020.0, 993.0, 37),
+        "benchmark": series(1024.0, 1000.0, 35),
+        "gulf_of_maine": series(1027.0, 999.0, 39),
+    }
+    a, b = start + storms.EDGE, start + timedelta(hours=96) - storms.EDGE
+    dips = {p: storms.dip(p, s, a, b) for p, s in pressure.items()}
+    assert dips["massena"].hpa == dips["gulf_of_maine"].hpa == -28.0  # type: ignore[union-attr]
+    assert storms.model_track(pressure, a, b) == "st_lawrence"
 
 
 def test_no_track_without_pressure() -> None:
