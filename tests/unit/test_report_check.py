@@ -249,6 +249,31 @@ def test_storm_type_from_discussion_only() -> None:
     assert rules(errors) == ["storm_type"]
 
 
+@pytest.mark.parametrize(
+    ("phrase", "storm_type"),
+    [
+        ("A St. Lawrence low brings rain", "st_lawrence"),
+        ("A cutter brings rain", "st_lawrence"),
+        ("A low that redevelops on the coast brings snow", "miller_b"),
+        ("Lake-effect bands bring snow", "lake_effect"),
+        ("An ice storm glazes the summits", "ice_storm"),
+        ("Overrunning snow arrives", "overrunning"),
+    ],
+)
+def test_new_storm_types_need_a_storm_that_names_them(phrase: str, storm_type: str) -> None:
+    """J54: a type word fails until the digest's storms (or a discussion) name the type."""
+    text = f"{phrase} Thursday."
+    errors = check(with_draft(storm=draft().storm + " " + text), digest())
+    assert rules(errors) == ["storm_type"]
+    storm = {"start": "2026-11-26", "end": "2026-11-27", "storm_type": storm_type}
+    assert check(with_draft(storm=draft().storm + " " + text), digest(storms=[storm])) == []
+
+
+def test_snow_showers_that_redevelop_are_not_a_storm_type() -> None:
+    text = draft().storm + " Snow showers redevelop on the summits Thursday."
+    assert "storm_type" not in rules(check(with_draft(storm=text), digest()))
+
+
 def test_upslope_needs_tag_or_discussion() -> None:
     text = "NW-flow upslope keeps it snowing on the summit Saturday."
     assert rules(check(draft(loon=text), digest())) == ["storm_type"]

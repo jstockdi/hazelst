@@ -35,20 +35,47 @@ SUMMARY_SECTIONS = (
 SECTION_START = re.compile(r"\n(?=\.[A-Z][^\n]*?\.\.\.)")
 
 # Keyword -> pattern, matched case-insensitively on whitespace-normalized text.
-# The first three are tracks (storm_type); the rest are pattern hints.
+# The storm types come first (`STORM_TYPES`, J54); the rest are pattern hints. Each
+# pattern names how the low moves or what drives the snow, not a place: "the St.
+# Lawrence Valley" alone is a forecast zone, so `st_lawrence` needs a low that tracks
+# there, and "snow showers redevelop" is not a Miller B.
 STORM_WORDS: tuple[tuple[str, str], ...] = (
     ("clipper", r"\bclipper\b"),
-    ("coastal", r"nor'?easter|coastal (?:low|storm)|offshore low|benchmark"),
+    ("coastal", r"nor'?easter|coastal (?:low|storm|system)|offshore low|benchmark"),
+    (
+        "miller_b",
+        r"miller[- ]b\b|energy transfers?|transfers? (?:its )?energy"
+        r"|transfer(?:s|red|ring)? to (?:a |an )?(?:secondary|coastal|new|area of low)"
+        r"|(?:redevelop\w*|secondary low)\b[^.]{0,60}\b(?:coast|gulf of maine|offshore)",
+    ),
+    (
+        "st_lawrence",
+        r"(?:low|system|storm|cyclone|center)\b[^.]{0,40}\b(?:track|move|lift|pass|ride|head)\w*"
+        r"\b[^.]{0,40}\b(?:st\.?|saint) lawrence"
+        r"|(?:low|system|storm|cyclone)\b[^.]{0,40}\b(?:track|pass|cross|mov|lift)\w*"
+        r" (?:well )?(?:to (?:our|the) (?:north)?west|(?:west|north) of (?:our|the)"
+        r" (?:region|area|forecast area|international border))"
+        r"|low track (?:north of the international border|out of the great lakes)"
+        r"|lakes? cutter|great lakes (?:low|cutter)|\bcutter\b|north of montreal",
+    ),
     (
         "inland_runner",
-        r"inland runner|lakes cutter|track(?:s|ing)? (?:west|through the eastern)"
+        r"inland runner|appalachian runner|track(?:s|ing)? (?:up|along) the"
+        r" (?:hudson|connecticut|appalachian)|track(?:s|ing)? through the eastern"
         r"|travel northward through the eastern",
     ),
+    ("overrunning", r"overrunning|isentropic (?:lift|ascent|upglide)"),
+    ("lake_effect", r"lake[- ](?:effect|enhanced)"),
+    ("ice_storm", r"ice storm|cold[- ]air damming"),
     ("upslope", r"upslope|northwest flow|nw flow|terrain-enhanced"),
     ("freezing_rain", r"freezing rain|\bice accumulation|glaze"),
     ("low_level_jet", r"low[- ]level jet"),
 )
-TRACKS = ("clipper", "coastal", "inland_runner")
+# Tracks: how the low moves. A storm's type is its most-named track; the process types
+# (and `upslope`, from the tag) only when no track is named.
+TRACKS = ("clipper", "coastal", "miller_b", "st_lawrence", "inland_runner")
+PROCESSES = ("overrunning", "lake_effect", "ice_storm")
+STORM_TYPES = (*TRACKS, *PROCESSES)
 
 
 class NormalizeError(ValueError):
@@ -127,6 +154,11 @@ def normalize_whitespace(text: str) -> str:
     return "\n\n".join(" ".join(p.split()) for p in paragraphs if p.strip())
 
 
+def _head(section: str) -> str:
+    """A section's name without its time range: ".NEAR TERM /UNTIL 6 PM/..." -> ".NEAR TERM"."""
+    return section.strip().split("...")[0].split(" /")[0]
+
+
 def summary(text: str) -> str:
     """The forecaster's summary sections (Key Messages, Discussion, …), whitespace-normalized.
 
@@ -136,7 +168,7 @@ def summary(text: str) -> str:
     keep = [
         section.strip()
         for section in SECTION_START.split(text)
-        if section.strip().split("...")[0] in SUMMARY_SECTIONS
+        if _head(section) in SUMMARY_SECTIONS
     ]
     body = "\n\n".join(keep) or text
     return normalize_whitespace(body.replace("&&", ""))
@@ -146,6 +178,74 @@ def storm_words(text: str) -> list[str]:
     """Keywords from `STORM_WORDS` found in `text`, in table order."""
     flat = " ".join(text.split())
     return [name for name, pattern in STORM_WORDS if re.search(pattern, flat, re.IGNORECASE)]
+
+
+def storm_counts(text: str) -> dict[str, int]:
+    """How many times each storm type (`STORM_TYPES`) is named in `text`."""
+    flat = " ".join(text.split())
+    patterns = dict(STORM_WORDS)
+    counts = {t: len(re.findall(patterns[t], flat, re.IGNORECASE)) for t in STORM_TYPES}
+    return {t: n for t, n in counts.items() if n}
+
+
+WEEKDAYS = ("monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday")
+WEEKDAY = re.compile(r"\b(mon|tues|wednes|thurs|fri|satur|sun)day\b", re.IGNORECASE)
+WEEKEND = re.compile(r"\bweekend\b", re.IGNORECASE)
+# The discussions the report reads are issued on the report day: today is day 0.
+TODAY = re.compile(r"\b(?:today|tonight|this (?:morning|afternoon|evening))\b", re.IGNORECASE)
+TOMORROW = re.compile(r"\btomorrow\b", re.IGNORECASE)
+SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z])")
+# The days a forecaster section covers when a sentence names none, as indexes into the
+# report's days: the near term is through tonight, the short term the next two days,
+# the long term the rest. The summary sections cover every day.
+SECTION_DAYS: dict[str, tuple[int, int | None]] = {
+    ".NEAR TERM": (0, 1),
+    ".SHORT TERM": (1, 3),
+    ".LONG TERM": (3, None),
+}
+
+
+class Mention(NamedTuple):
+    """One storm type named in one sentence, and the report days that sentence is about
+    (empty: no day named and the section covers every day)."""
+
+    storm_type: str
+    days: frozenset[int]
+
+
+def _sentence_days(sentence: str, days: Sequence[str], default: frozenset[int]) -> frozenset[int]:
+    """Indexes into `days` (weekday names, lower case) the sentence names, else `default`."""
+    named = {m.group(1).lower() + "day" for m in WEEKDAY.finditer(sentence)}
+    if WEEKEND.search(sentence):
+        named |= {"saturday", "sunday"}
+    found = {i for i, d in enumerate(days) if d in named}
+    if TODAY.search(sentence):
+        found.add(0)
+    if TOMORROW.search(sentence) and len(days) > 1:
+        found.add(1)
+    return frozenset(found) or default
+
+
+def dated_mentions(text: str, days: Sequence[str]) -> list[Mention]:
+    """Each storm type named in the forecaster's sections, sentence by sentence, with the
+    report days the sentence names (`days`: each report day's weekday name, report day
+    first). A sentence that names no day takes its section's days (`SECTION_DAYS`)."""
+    days = [d.lower() for d in days]
+    patterns = dict(STORM_WORDS)
+    out: list[Mention] = []
+    for section in SECTION_START.split(text):
+        head = _head(section)
+        if head not in SUMMARY_SECTIONS:
+            continue
+        lo, hi = SECTION_DAYS.get(head, (0, 0))
+        default = frozenset(range(len(days))[lo:hi])
+        body = normalize_whitespace(section.replace("&&", ""))
+        for sentence in SENTENCE_END.split(body):
+            dated = _sentence_days(sentence, days, default)
+            for storm_type in STORM_TYPES:
+                for _ in re.finditer(patterns[storm_type], sentence, re.IGNORECASE):
+                    out.append(Mention(storm_type, dated))
+    return out
 
 
 # --- store --------------------------------------------------------------------------
