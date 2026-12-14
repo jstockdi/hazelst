@@ -915,7 +915,7 @@ def test_a_closed_mountains_entry_says_so(text: str) -> None:
 
 
 def test_an_entry_for_an_open_or_unknown_mountain_need_not_say_so() -> None:
-    text = "Monday is rain."
+    text = "Saturday is snow mixed with rain. Monday is rain."
     assert errors_for(mountains=nov_28_entries(killington=text)) == []
     unknown = nov_28(sugarbush={"open_state": "unknown"})
     assert errors_for(unknown, mountains=nov_28_entries(sugarbush=text)) == []
@@ -925,3 +925,37 @@ def test_an_entry_for_an_open_or_unknown_mountain_need_not_say_so() -> None:
 def test_not_open_does_not_deny_the_weather_after_it(lead: str) -> None:
     (error,) = errors_for(mountains=nov_28_entries(sugarbush=f"{lead} snow Monday. Closed."))
     assert error.startswith("precip_type: Sugarbush Mon 30")
+
+
+# --- mixed days ------------------------------------------------------------------------
+
+
+def mixed_loon() -> ReportDigest:
+    """Loon's Monday as 2026-12-16 was: rain turning to 3.2 in of snow."""
+    data = nov_28(loon={"open_state": "open", "trails_open": 5}).model_dump(mode="json")
+    loon = next(m for m in data["mountains"] if m["key"] == "loon")
+    monday = next(d for d in loon["days"] if d["date"] == "2026-11-30")
+    monday.update(precip_type="mix", snow_in=3.2, precip_in=0.49)
+    return ReportDigest.model_validate(data)
+
+
+def mixed_errors(text: str) -> list[str]:
+    found = errors_for(mixed_loon(), mountains=nov_28_entries(loon=text))
+    return [e for e in found if "Loon" in e and e.startswith(("mixed_snow", "precip_type"))]
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["Monday is rain.", "No new snow to ride: Monday is rain turning colder.", "Rain for days."],
+)
+def test_an_entry_that_leaves_out_a_mixed_days_snow_fails(text: str) -> None:
+    (error,) = [e for e in mixed_errors(text) if e.startswith("mixed_snow")]
+    assert error.startswith("mixed_snow: Loon Mon 30") and "3.2″" in error
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["Monday: rain turning to 3.2″ of snow.", "Monday is rain at first, then snow up top."],
+)
+def test_an_entry_with_a_mixed_days_rain_and_snow_passes(text: str) -> None:
+    assert mixed_errors(text) == []

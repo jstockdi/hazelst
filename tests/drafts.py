@@ -11,14 +11,24 @@ from hazelst.agents.client import AgentClient, AgentRequest
 from hazelst.agents.report_revise import ReviseInput
 from hazelst.agents.schemas import BestBet, ReportDraft
 from hazelst.agents.stub import Responder, StubBackend
-from hazelst.digest import ReportDigest
-from hazelst.report_check import check
+from hazelst.digest import DigestMountain, ReportDigest
+from hazelst.report_check import MIXED_SNOW_IN, check
 
 
 def request_digest(request: AgentRequest) -> ReportDigest:
     if request.role == "report-revise":
         return ReviseInput.model_validate_json(request.prompt).digest
     return ReportDigest.model_validate_json(request.prompt)
+
+
+def _entry(m: DigestMountain) -> str:
+    """The grid's mixed days (rain and snow), else nothing to say."""
+    mixed = [
+        f"{d.date:%A}: rain, then {d.snow_in}\u2033 of snow."
+        for d in m.days
+        if d.precip_type == "mix" and d.snow_in >= MIXED_SNOW_IN
+    ]
+    return " ".join(mixed) or "See the table for each day."
 
 
 def passing_draft(request: AgentRequest) -> ReportDraft:
@@ -34,7 +44,7 @@ def passing_draft(request: AgentRequest) -> ReportDraft:
         headline="Forecast numbers for all eight",
         best_bet=BestBet(mountain=first.key, day=digest.days[0], why="Closest to home."),
         storm="The table below has the model mean and range for each mountain.",
-        mountains={m.key: "See the table for each day." for m in digest.mountains},
+        mountains={m.key: _entry(m) for m in digest.mountains},
         cautions=cautions,
     )
     assert check(draft, digest) == []

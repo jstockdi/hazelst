@@ -52,6 +52,7 @@ Rule = Literal[
     "snow_number",
     "best_case",
     "precip_type",
+    "mixed_snow",
     "best_bet",
     "storm_type",
     "cautions",
@@ -728,6 +729,41 @@ def check_precip_types(draft: ReportDraft, digest: ReportDigest) -> list[CheckEr
     return errors
 
 
+MIXED_SNOW_IN = 1.0  # a mixed day with this much snow: the mountain's entry says so
+
+
+def check_mixed_snow(draft: ReportDraft, digest: ReportDigest) -> list[CheckError]:
+    """A mountain's entry does not leave out the snow of a `mix` day the grid shows with
+    `MIXED_SNOW_IN` or more: a phrase about the day claims snow or gives an amount."""
+    names = _Names(digest)
+    errors: list[CheckError] = []
+    for key, text in draft.mountains.items():
+        mountain = digest.mountain(key)
+        if mountain is None:
+            continue
+        told: set[date] = set()
+        for clause in _clauses(names, f"mountains.{key}", text, mountain, None):
+            if mountain not in clause.mountains:
+                continue
+            kinds = {kind for kind, _ in precip_words(clause.text)}
+            if kinds & {"snow", "mix"} or SNOW_AMOUNT.search(clause.text):
+                told.update(clause.days)
+        for day in mountain.days:
+            if day.precip_type != "mix" or day.snow_in < MIXED_SNOW_IN or day.date in told:
+                continue
+            if mountain.closed_on(day.date, digest.date):
+                continue
+            errors.append(
+                CheckError(
+                    "mixed_snow",
+                    f"{mountain.name} {_day_label([day.date])}: mountains.{key} leaves out the"
+                    f" {day.snow_in}″ of snow the grid shows; precip_type is mix, so say the"
+                    " rain or ice and the snow",
+                )
+            )
+    return errors
+
+
 def snow_values(mountain: DigestMountain) -> tuple[list[float], list[tuple[float, float]]]:
     """Snow numbers the JSON states for a mountain, and its window ranges."""
     values: list[float] = []
@@ -934,6 +970,7 @@ def supported_storm_words(digest: ReportDigest) -> set[str]:
         m.storm_type for m in digest.mountains if m.storm_type not in (None, "none")
     }
     supported.update(s.storm_type for s in digest.storms if s.storm_type != "none")
+    supported.update(low.storm_type for s in digest.storms for low in s.lows)
     for d in digest.discussions:
         supported.update(d.storm_words)
     if any("nw_upslope" in day.tags for m in digest.mountains for day in m.days):
@@ -1171,6 +1208,7 @@ RULES = (
     check_snow_numbers,
     check_best_case,
     check_precip_types,
+    check_mixed_snow,
     check_best_bet,
     check_storm_types,
     check_cautions,

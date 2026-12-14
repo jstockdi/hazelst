@@ -13,6 +13,10 @@ its lowest pressure in the storm's hours below the straight line between its
 pressure 12 hours before and 12 hours after them; the low passes nearest the
 deepest dip. A broad, deep low dips every point about alike; then the group with the
 lower pressure in the storm's hours, by `CLEAR_HPA`, has the track.
+
+One run of wet days can hold two lows: a St. Lawrence low with rain, then a coastal low
+behind it. `lows` lists them in order when the discussions name different tracks on
+later days.
 """
 
 from __future__ import annotations
@@ -23,7 +27,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Literal
 
-from hazelst.models import MountainForecast, Storm, StormType, TrackType
+from hazelst.models import MountainForecast, Storm, StormLow, StormType, TrackType
 from hazelst.sources.discussions import PROCESSES, TRACKS, Mention
 
 WET_PRECIP_IN = 0.10  # a mountain-day with this much liquid, or
@@ -37,6 +41,10 @@ CLEAR_HPA = 3.0  # one group dips this much deeper than the other: its track
 COASTAL_POINTS = ("benchmark", "gulf_of_maine")
 INLAND_POINTS = ("albany", "massena", "montreal")
 RUNNER_POINT = "albany"
+
+# Tracks that agree: a clipper is a St. Lawrence-track low, and a Miller B ends as a
+# coastal low.
+SAME_TRACK = ({"clipper", "st_lawrence"}, {"coastal", "miller_b"})
 
 
 def wet_days(mountains: Sequence[MountainForecast]) -> list[bool]:
@@ -85,6 +93,26 @@ def storm_counts(mentions: Iterable[Mention], days: set[int], only_storm: bool) 
     if dated or not only_storm:
         return dated
     return Counter(m.storm_type for m in mentions if not m.days)
+
+
+def find_lows(
+    mentions: Iterable[Mention], first: int, last: int
+) -> list[tuple[StormType, int, int]]:
+    """The storm's lows in order, as (track, first day, last day): each track the
+    discussions name that starts on a later day than the one before it. Empty unless
+    there are two or more: tracks named for the same first day are one low."""
+    days: dict[str, set[int]] = {}
+    counts: Counter[str] = Counter()
+    for m in mentions:
+        if m.storm_type in TRACKS and (inside := m.days & set(range(first, last + 1))):
+            days.setdefault(m.storm_type, set()).update(inside)
+            counts[m.storm_type] += 1
+    order = sorted(days, key=lambda t: (min(days[t]), -counts[t], TRACKS.index(t)))
+    lows: list[tuple[StormType, int, int]] = []
+    for t in order:
+        if not lows or min(days[t]) > lows[-1][1]:
+            lows.append((t, min(days[t]), max(days[t])))  # type: ignore[arg-type]
+    return lows if len(lows) > 1 else []
 
 
 # --- model track ---------------------------------------------------------------------
@@ -172,12 +200,14 @@ def model_track(
     )
 
 
-def disagrees(storm_type: StormType, track: TrackType | None) -> bool:
-    """Both name a track and the tracks differ; a clipper is a St. Lawrence-track low."""
-    if track is None or track == "none" or storm_type not in TRACKS:
+def disagrees(storm_types: Iterable[StormType], track: TrackType | None) -> bool:
+    """The forecasters and the model each name a track, and none of the forecasters'
+    (one per low) agrees with the model's (`SAME_TRACK`)."""
+    named = {t for t in storm_types if t in TRACKS}
+    if track is None or track == "none" or not named:
         return False
-    same = {storm_type, track} <= {"clipper", "st_lawrence"}
-    return storm_type != track and not same
+    agreeing = {track}.union(*(group for group in SAME_TRACK if track in group))
+    return not named & agreeing
 
 
 # --- storms ------------------------------------------------------------------------
@@ -206,6 +236,8 @@ def find_storms(
         ):
             storm_type, source = "upslope", "tag"
         storm_type = storm_type or "none"
+        # A Miller B already names both of its lows.
+        lows = [] if storm_type == "miller_b" else find_lows(mentions, first, last)
         track = (
             model_track(
                 pressure,
@@ -222,7 +254,8 @@ def find_storms(
                 storm_type=storm_type,
                 source=source,
                 track_model=track,
-                track_disagrees=disagrees(storm_type, track),
+                track_disagrees=disagrees([storm_type, *(t for t, _, _ in lows)], track),
+                lows=[StormLow(storm_type=t, start=dates[a], end=dates[b]) for t, a, b in lows],
             )
         )
     return storms

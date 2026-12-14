@@ -16,7 +16,7 @@ import pytest
 
 from hazelst import config, db, derive, fine, jobs, learn, ratio
 from hazelst.ratio import MEAN_MODEL
-from hazelst.sources import open_meteo
+from hazelst.sources import base, open_meteo
 from tests.support import FIXTURES, load_fixtures, replay_client
 from tests.unit.test_fine import flat
 
@@ -32,6 +32,8 @@ def ingest(tmp_path: Path, name: str, *, keep_all: bool) -> sqlite3.Connection:
     (tmp_path / name).mkdir()
     cfg = config.load({"HAZELST_DB": str(tmp_path / name / "h.db")})
     with pytest.MonkeyPatch.context() as mp:
+        # The recorded hours end in mid-December; a later real clock leaves no lead days.
+        mp.setattr(base, "utc_now", lambda: "2026-11-27T11:30:00+00:00")
         if keep_all:  # every hour the API returned, as before J30
             mp.setattr(jobs, "keep_from", lambda for_date, tz: "")
         jobs.run_job(

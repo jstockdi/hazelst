@@ -52,6 +52,9 @@ STORM_WORDS: tuple[tuple[str, str], ...] = (
         "st_lawrence",
         r"(?:low|system|storm|cyclone|center)\b[^.]{0,40}\b(?:track|move|lift|pass|ride|head)\w*"
         r"\b[^.]{0,40}\b(?:st\.?|saint) lawrence"
+        # "low pressure currently located near the ArkLaTex region is progged to lift ..."
+        r"|low pressure\b[^.]{40,100}\b(?:track|move|lift|pass|ride|head)\w*"
+        r"\b[^.]{0,40}\b(?:st\.?|saint) lawrence"
         r"|(?:low|system|storm|cyclone)\b[^.]{0,40}\b(?:track|pass|cross|mov|lift)\w*"
         r" (?:just |well |far )?(?:to (?:our|the) (?:north)?west|(?:west|north) of"
         r" (?:(?:our|the) (?:region|area|forecast area|international border)|new england))"
@@ -210,7 +213,7 @@ WEEKEND = re.compile(r"\bweekend\b", re.IGNORECASE)
 TODAY = re.compile(r"\b(?:today|tonight|this (?:morning|afternoon|evening))\b", re.IGNORECASE)
 TOMORROW = re.compile(r"\btomorrow\b", re.IGNORECASE)
 NEXT = re.compile(r"\bnext\s+(weekend|(?:mon|tues|wednes|thurs|fri|satur|sun)day)\b", re.IGNORECASE)
-SENTENCE_END = re.compile(r"(?<=[.!?])\s+(?=[A-Z])")
+SENTENCE_END = re.compile(r"(?<=[.!?])(?<!\bSt\.)\s+(?=[A-Z])")  # not "St. Lawrence"
 # The days a forecaster section covers when a sentence names none, as indexes into the
 # report's days: the near term is through tonight, the short term the next two days,
 # the long term the rest. The summary sections cover every day.

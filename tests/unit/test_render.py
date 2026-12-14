@@ -242,6 +242,18 @@ def test_timeline_forecast_cells() -> None:
     assert title.startswith(f"{m.forecast.days[0].label} · 0.2″ snow · rain · ")
 
 
+def test_a_mixed_cell_keeps_its_type_word_under_the_range() -> None:
+    p = recorded()
+    m = with_days(p.mountains[0], [3.2, 5.0, 2.0, 0.0], ["mix", "snow", "mix", "dry"])
+    spread = {"gfs_global": 0.0, "ecmwf_ifs025": 7.8}
+    m = with_models(m, [spread, spread, {}, {}])
+    html = page.render_report(p.model_copy(update={"mountains": [m]}), recorded_narrative())
+    days = page.snow_timeline(p.model_copy(update={"mountains": [m]})).rows[0].days
+    range_ = "0\u20138"
+    assert [(c.sub, c.note) for c in days] == [(range_, "mix"), (range_, ""), ("mix", ""), ("", "")]
+    assert html.count('<small class="n"') == 1
+
+
 @pytest.mark.parametrize(
     ("snow", "values", "expected"),
     [
