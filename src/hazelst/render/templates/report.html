@@ -14,7 +14,7 @@
 {% for r in t.rows %}
       <button class="nm" type="button" aria-expanded="false" aria-controls="d-{{ r.key }}">{{ r.name }}<i class="chev" aria-hidden="true">›</i></button>
 {%- for c in r.past %}<div class="c" title="{{ c.title }}">{% if c.background %}<span class="s" style="background:{{ c.background }};color:{{ c.color }}">{{ c.text }}</span>{% elif c.text %}<span class="z">{{ c.text }}</span>{% endif %}</div>{% endfor %}<div class="nowl"></div>
-{%- for c in r.days %}<div class="c f" title="{{ c.title }}">{% if c.background %}<span class="s" style="background:{{ c.background }};color:{{ c.color }}">{{ c.text }}{% if c.sub %}<small style="color:{{ c.color }}">{{ c.sub }}</small>{% endif %}</span>{% elif c.word %}<span class="w" style="color:{{ c.color }}">{{ c.word }}</span>{% else %}<span class="z">{{ c.text }}</span>{% endif %}</div>{% endfor %}
+{%- for c in r.days %}<div class="c f" title="{{ c.title }}">{% if c.background %}<span class="s" style="background:{{ c.background }};color:{{ c.color }}">{{ c.text }}{% if c.sub %}<small style="color:{{ c.color }}">{{ c.sub }}</small>{% endif %}{% if c.note %}<small class="n" style="color:{{ c.color }}">{{ c.note }}</small>{% endif %}</span>{% elif c.word %}<span class="w" style="color:{{ c.color }}">{{ c.word }}</span>{% else %}<span class="z">{{ c.text }}</span>{% endif %}</div>{% endfor %}
 
       <div class="drawer" id="d-{{ r.key }}" hidden>
 {% for d in r.drawer.rows %}        <div class="dr{{ ' ours' if d.ours }}"><span class="dn">{{ d.name }}</span><span class="nowl"></span>{% for v in d.cells %}{% if d.ours %}<b>{{ v }}</b>{% else %}<span>{{ v }}</span>{% endif %}{% endfor %}</div>

@@ -878,7 +878,7 @@ def build_report(ctx: JobContext, kind: str) -> None:
     day1_chosen = {
         m: d for m, d in choice.day1.items() if m in fine_days and d in fine_days[m].values
     }
-    forecast = fine.apply(forecast, fine_days, day1_chosen)
+    forecast = derive.settle_types(fine.apply(forecast, fine_days, day1_chosen))
     notes: list[str] = []
     ingested = datetime.fromisoformat(started[0])
     if now - ingested > STALE_INGEST:

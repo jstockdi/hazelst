@@ -15,6 +15,7 @@ from hazelst.models import Elevation, PrecipType, StormType
 WET_IN_PER_H = 0.01  # an hour is "during precip" at >= 0.01" liquid
 WARM_F = 33.0  # 2 m temperature above this while wet -> mixing / rain
 FREEZING_F = 32.0
+SHOWN_SNOW_IN = 0.5  # the page fills a cell from this much
 UPSLOPE_DIR = (270.0, 340.0)  # 850 hPa wind direction, degrees
 UPSLOPE_MIN_MPH = 23.0  # 20 kt
 UPSLOPE_MIN_RH = 75.0
@@ -119,6 +120,15 @@ def precip_type(snow_in: float, precip_in: float, *, rain: bool, freezing: bool)
     if precip_in < 0.05 and snow_in < 0.2:
         return "dry"
     return wet_type(snow_in, precip_in, rain=rain, freezing=freezing)
+
+
+def shown_type(kind: PrecipType, snow_in: float) -> PrecipType:
+    """The summit type beside the snow amount the report shows. The methods (ratio.py,
+    fine.py) change a day's amount after it is typed; a rain or ice day that shows snow
+    has both, so it is `mix`. `freezing_rain_at` still says where ice falls."""
+    if kind in ("rain", "ice") and round(snow_in, 1) >= SHOWN_SNOW_IN:
+        return "mix"
+    return kind
 
 
 @dataclass(frozen=True)

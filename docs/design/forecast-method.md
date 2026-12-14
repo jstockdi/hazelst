@@ -339,6 +339,11 @@ A place is not a type: "the St. Lawrence Valley" alone is a forecast zone, and
   most-named track; else the most-named process; ties go to table order; else
   `upslope` from the tag; else `none`. A mountain's own `storm_type` applies
   the same rule to its office's whole AFD.
+- **Two lows.** One run of wet days can hold two: a St. Lawrence low with rain,
+  then a coastal low behind it (Dec 14–16, 2026). `lows` lists them in order,
+  each with its track and days, when the discussions name a track that starts
+  after the last day of the one before it. Tracks named for the same days are
+  offices naming one low; a `miller_b` already names both. Else it is empty.
 - **Model track.** GFS `pressure_msl` at five points
   (`sources/open_meteo_track.py`): the 40°N 70°W benchmark and the Gulf of
   Maine (coastal), Albany (the Hudson), Massena and Montreal (the St.
@@ -354,7 +359,9 @@ A place is not a type: "the St. Lawrence Valley" alone is a forecast zone, and
   Neither group clear: `none`. No pressure rows: `null`. A clipper is a weak St. Lawrence-track low
   and usually dips too little to show.
 - **Disagreement.** `track_disagrees` when the type and the model track are
-  both tracks and differ (`clipper` and `st_lawrence` agree). The writer then
+  both tracks and differ (`clipper` and `st_lawrence` agree, as do `coastal`
+  and `miller_b`, which ends on the coast). With two lows the model track may
+  agree with either. The writer then
   keeps the forecasters' type and says the track is uncertain. The model track
   never replaces the type.
 
@@ -409,6 +416,13 @@ series'; the two points share a latitude and longitude):
 
 - `precip_type` is the summit's (stored in `forecast_day.precip_type`; the
   page's snow grid), `base_precip_type` the base's.
+- **Settled for the amount shown.** The snow methods (resort ratio, day 1)
+  change a day's amount after it is typed. A `rain` or `ice` summit day that
+  then shows 0.5″ or more is `mix` in the report (`derive.settle_types`):
+  2026-12-16 at Loon was rain turning to snow, and the grid showed 3.2″ while
+  the text said only rain. `freezing_rain_at` still places the ice.
+  `report-check` (`mixed_snow`) fails a mountain's entry that leaves out 1″ or
+  more on a `mix` day. `forecast_day` keeps the type of the raw model mean.
 - `freezing_rain_at` lists each elevation that has a freezing-rain hour (rule
   4) on a day that is not `dry` there, so a `rain` day can still carry
   freezing rain at the summit. NWS ice counts at both elevations.

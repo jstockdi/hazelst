@@ -323,11 +323,67 @@ def test_a_different_model_track_is_flagged() -> None:
 
 
 def test_no_flag_for_processes_clippers_or_no_track() -> None:
-    assert not storms.disagrees("lake_effect", "coastal")
-    assert not storms.disagrees("clipper", "st_lawrence")
-    assert not storms.disagrees("coastal", "none")
-    assert not storms.disagrees("coastal", None)
-    assert storms.disagrees("inland_runner", "coastal")
+    assert not storms.disagrees(["lake_effect"], "coastal")
+    assert not storms.disagrees(["clipper"], "st_lawrence")
+    assert not storms.disagrees(["coastal"], "none")
+    assert not storms.disagrees(["coastal"], None)
+    assert not storms.disagrees(["coastal"], "miller_b")  # a Miller B ends as a coastal low
+    assert storms.disagrees(["inland_runner"], "coastal")
+    # Two lows: the model agrees with either.
+    assert not storms.disagrees(["coastal", "st_lawrence"], "st_lawrence")
+
+
+# 2026-12-14 (a Monday): BTV puts Monday's and Tuesday's rain on a low up the St.
+# Lawrence Valley; ALY names Wednesday's coastal low twice.
+DEC_14 = {
+    "BTV": (
+        "\n.KEY MESSAGES...\nKEY MESSAGE 1: Breezy and mild conditions will be the rule over the"
+        " next 24-36 hours as low pressure currently located near the ArkLaTex region is progged"
+        " to lift northeast today, up along the St Lawrence Valley tonight, and then cross"
+        " southeastern Canada well to our north on Tuesday.\n"
+    ),
+    "ALY": (
+        "\n.KEY MESSAGES...\nCold air advection continues through the day Wednesday. If the coastal"
+        " low in the Gulf of Maine undergoes rapid cyclogenesis, that would support deeper mixing."
+        " Snow is likely due to the developing coastal low.\n"
+    ),
+}
+
+
+def test_two_lows_in_one_wet_run_are_listed_in_order() -> None:
+    day = date(2026, 12, 14)
+    names = [(day + timedelta(days=i)).strftime("%A") for i in range(5)]
+    ments = [m for text in DEC_14.values() for m in dz.dated_mentions(text, names)]
+    (storm,) = storms.find_storms([mountain(day, [0, 1, 2])], ments, anchor=anchor(day))
+    assert storm.storm_type == "coastal"
+    assert [(low.storm_type, low.start.day, low.end.day) for low in storm.lows] == [
+        ("st_lawrence", 14, 15),
+        ("coastal", 16, 16),
+    ]
+
+
+@pytest.mark.parametrize(
+    "ments",
+    [
+        [dz.Mention("coastal", frozenset({1}))],  # one low
+        # Two names for the same day are two offices on one low, not two lows.
+        [dz.Mention("clipper", frozenset({0})), dz.Mention("coastal", frozenset({0, 1}))],
+        # A process is no low; nor is a track on a day outside the storm.
+        [dz.Mention("overrunning", frozenset({0})), dz.Mention("coastal", frozenset({1}))],
+        [dz.Mention("clipper", frozenset({0})), dz.Mention("coastal", frozenset({4}))],
+        # A Miller B already names both lows.
+        [dz.Mention("st_lawrence", frozenset({0})), dz.Mention("miller_b", frozenset({1}))],
+    ],
+)
+def test_one_low_lists_none(ments: list[dz.Mention]) -> None:
+    day = date(2026, 12, 14)
+    (storm,) = storms.find_storms([mountain(day, [0, 1])], ments, anchor=anchor(day))
+    assert storm.lows == []
+
+
+def test_st_lawrence_with_its_period_stays_in_one_sentence() -> None:
+    text = "\n.DISCUSSION...\nThe low tracks up the St. Lawrence Valley Friday.\n"
+    assert dz.dated_mentions(text, DAYS) == [dz.Mention("st_lawrence", frozenset({1}))]
 
 
 def test_a_broad_deep_low_takes_the_track_of_the_lower_pressure() -> None:

@@ -103,13 +103,23 @@ class MountainForecast(_Model):
     day1_method: str | None = None
 
 
+class StormLow(_Model):
+    """One low of a storm that has more than one: its track type and the storm days the
+    forecasters' discussions give it."""
+
+    storm_type: StormType
+    start: date
+    end: date
+
+
 class Storm(_Model):
     """One storm: a run of wet report days and its type (storms.py, J54).
 
     `storm_type` is the type the forecasters' discussions name most for these days
     (`source` "discussion"), else `upslope` from the tag (`source` "tag"), else `none`.
     `track_model` is where GFS sea-level pressure puts the low (None without pressure
-    rows); `track_disagrees` when both are tracks and differ.
+    rows); `track_disagrees` when both are tracks and differ. `lows` lists the lows in
+    order when the discussions name different tracks on later days, else it is empty.
     """
 
     start: date
@@ -118,6 +128,7 @@ class Storm(_Model):
     source: Literal["discussion", "tag"] | None = None
     track_model: TrackType | None = None
     track_disagrees: bool = False
+    lows: list[StormLow] = []
 
 
 class OutlookDay(_Model):

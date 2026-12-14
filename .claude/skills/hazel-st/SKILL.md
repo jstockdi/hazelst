@@ -34,7 +34,8 @@ Cranmore, Sunday River, and Sugarloaf.
    "Thursday night" belongs to Thursday.
 4. **Storm type only when named.** Name a storm type (table below) only when
    a storm's or a mountain's `storm_type` or a discussion's `storm_words`
-   names it, and at most one per storm in `storms`. Say "upslope" only when a
+   names it, and at most one per storm in `storms`, or one per low, in
+   order, when the storm lists `lows`. Say "upslope" only when a
    day carries the `nw_upslope` tag or a discussion names upslope. Otherwise
    describe what happens ("snow Thursday, drying Sunday"). When a storm's
    `track_disagrees`, keep the forecasters' type and say the track is

@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from hazelst import config, db, derive, jobs, tags
-from hazelst.models import Forecast
+from hazelst.models import Forecast, PrecipType
 from hazelst.sources.nws import GridRow
 from hazelst.sources.open_meteo import MODELS, HourlyRow
 from tests.support import FIXTURES, load_fixtures, replay_client
@@ -444,3 +444,32 @@ def test_latest_ingest_run_skips_a_run_without_forecast_hours(tmp_path: Path) ->
     assert derive.latest_ingest_run(conn) == 1
     assert derive.latest_ingest_run(conn, before=datetime(2026, 12, 1, 11, tzinfo=UTC)) is None
     conn.close()
+
+
+@pytest.mark.parametrize(
+    ("kind", "snow", "want"),
+    [
+        ("rain", 3.2, "mix"),  # Loon, 2026-12-16: the resort ratio doubled the typed amount
+        ("ice", 3.6, "mix"),
+        ("rain", 0.5, "mix"),
+        ("rain", 0.44, "rain"),  # the page shows no snow
+        ("snow", 5.0, "snow"),
+        ("dry", 0.0, "dry"),
+    ],
+)
+def test_the_summit_type_fits_the_amount_shown(
+    kind: PrecipType, snow: float, want: PrecipType
+) -> None:
+    assert tags.shown_type(kind, snow) == want
+
+
+def test_settle_types_changes_only_the_summit_type() -> None:
+    forecast = recorded_forecast()
+    first = forecast.mountains[0]
+    day = first.days[0].model_copy(
+        update={"precip_type": "ice", "snow_in": 3.6, "freezing_rain_at": ["summit"]}
+    )
+    changed = first.model_copy(update={"days": [day, *first.days[1:]]})
+    before = forecast.model_copy(update={"mountains": [changed]})
+    (after,) = derive.settle_types(before).mountains
+    assert after.days[0] == day.model_copy(update={"precip_type": "mix"})

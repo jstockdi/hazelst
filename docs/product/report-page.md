@@ -21,7 +21,8 @@ sources, and verification stay in the JSON.
 
 - **Forecast, ≥ 0.5″:** a filled rounded cell in palette D with the amount.
   Under it, small: the models' range ("2–8", no inch marks) when they
-  disagree, else the precip word for rain / ice / mix.
+  disagree, then the precip word for rain / ice / mix. A rain or ice day that
+  shows snow is `mix` (forecast-method.md, Precip type).
 - **Disagree:** over the day's own `range` (J38: the models behind the amount,
   by the same method; on day 1 the 1d window's range, so it spans the six models
   averaged and always holds the amount), max − min ≥

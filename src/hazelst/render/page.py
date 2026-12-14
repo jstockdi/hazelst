@@ -243,6 +243,7 @@ class TimelineCell:
     background: str  # "" when not filled
     color: str
     title: str
+    note: str = ""  # the type word under the model range, where a filled day has both
 
 
 @dataclass(frozen=True)
@@ -315,11 +316,12 @@ def _forecast_cell(m: MountainReport, index: int, models: Sequence[str]) -> Time
         return TimelineCell("fut", "0", "", "", "", "", title)
     background, color = snow_bin(day.snow_in)
     spread = model_spread(day, models)
+    note = day.precip_type if wet and spread is not None else ""
     if spread is not None:
         sub = f"{_half_up(spread[0]):.0f}\u2013{_half_up(spread[1]):.0f}"
     else:
         sub = day.precip_type if wet else ""
-    return TimelineCell("fut", snow_text(day.snow_in), sub, "", background, color, title)
+    return TimelineCell("fut", snow_text(day.snow_in), sub, "", background, color, title, note)
 
 
 def _past(m: MountainReport, days: Sequence[date]) -> list[tuple[float | None, str | None]]:

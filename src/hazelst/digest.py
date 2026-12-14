@@ -22,6 +22,7 @@ from hazelst.models import (
     Outlook,
     PrecipType,
     ReportPayload,
+    StormLow,
     StormType,
     TrackType,
 )
@@ -140,13 +141,14 @@ class DigestDiscussion(_Model):
 class DigestStorm(_Model):
     """One storm (storms.py, J54): its days and the type the discussions name for them.
     `track_model` is where model pressure puts the low; `track_disagrees` flags a
-    different track from the named one."""
+    different track from the named one. `lows`, when not empty, are its lows in order."""
 
     start: dt.date
     end: dt.date
     storm_type: StormType
     track_model: TrackType | None = None
     track_disagrees: bool = False
+    lows: list[StormLow] = Field(default_factory=list)
 
 
 class DigestVerification(_Model):
@@ -285,6 +287,7 @@ def from_payload(
                 storm_type=s.storm_type,
                 track_model=s.track_model,
                 track_disagrees=s.track_disagrees,
+                lows=s.lows,
             )
             for s in payload.storms
         ],

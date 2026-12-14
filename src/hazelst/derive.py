@@ -387,6 +387,28 @@ def derive(
 # --- database ------------------------------------------------------------------------
 
 
+def settle_types(forecast: Forecast) -> Forecast:
+    """The forecast with each day's summit type settled for the amount it shows
+    (`tags.shown_type`); run after the snow methods are applied."""
+    return forecast.model_copy(
+        update={
+            "mountains": [
+                m.model_copy(
+                    update={
+                        "days": [
+                            d.model_copy(
+                                update={"precip_type": tagging.shown_type(d.precip_type, d.snow_in)}
+                            )
+                            for d in m.days
+                        ]
+                    }
+                )
+                for m in forecast.mountains
+            ]
+        }
+    )
+
+
 def latest_ingest_run(conn: sqlite3.Connection, before: datetime | None = None) -> int | None:
     """The newest `ingest-forecast` run that finished ok and stored forecast hours
     (optionally started before `before`).

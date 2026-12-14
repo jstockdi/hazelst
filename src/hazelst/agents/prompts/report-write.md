@@ -55,7 +55,10 @@ The user message is a JSON digest (`ReportDigest`):
   (`snow`, `ice` = freezing rain, `rain`, `mix`, `dry`), `base_precip_type` the
   base's. `freezing_rain_at` lists where freezing rain falls that day
   (`summit`, `base`, both, or empty); a `rain` day can still have freezing-rain
-  hours there. `tags` holds only `nw_upslope`, `wind_hold_watch`, and
+  hours there. A `mix` day has rain or freezing rain and the day's `snow_in` of
+  snow: say both, with the amount ("Wednesday: rain turning to 3″ of snow").
+  Say "turning to" only when temperatures fall through the day.
+  `tags` holds only `nw_upslope`, `wind_hold_watch`, and
   `wind_hold_likely`.
 - `accumulation`: `last7_in`, `season_in`, and `base_in` are what the resort
   itself reported (`null` = no report that day). `not_resort_reported[]` lists
@@ -66,7 +69,11 @@ The user message is a JSON digest (`ReportDigest`):
   type the forecasters name for those days (`none` when they name none).
   `track_model` is where model pressure puts the low; when `track_disagrees`
   is true the models move the low differently from the forecasters' type: say
-  the track is uncertain, and keep the forecasters' type.
+  the track is uncertain, and keep the forecasters' type. `lows[]`, when not
+  empty, are the storm's separate lows in order, each with its type and days:
+  name each one in order ("a St. Lawrence low brings the rain through Tuesday,
+  then a coastal storm forms in the Gulf of Maine Wednesday"), and do not call
+  the track uncertain because there are two.
 - `outlook` (or `null`): days 5–14 after the grid, pattern only. `temp` and
   `precip` are CPC's 8–14 day categories for most mountains (`above`, `near`,
   `below`, or `ec` for equal chances) with their probability in percent;
