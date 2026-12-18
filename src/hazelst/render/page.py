@@ -433,6 +433,13 @@ HOURS_ICON = Markup(
     '<path d="M8 20h10a3.5 3.5 0 0 0 .3-7 5 5 0 0 0-9.6 1.2A2.9 2.9 0 0 0 8 20z"'
     ' fill="var(--card)" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></svg>'
 )
+SNOW_ICON = Markup(
+    '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none"'
+    ' stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">'
+    '<path d="M12 3v18M4.2 7.5l15.6 9M4.2 16.5l15.6-9"/>'
+    '<path d="M9.7 4.5 12 6.8l2.3-2.3M4.4 10.2l3.1-.8-.8-3.1M6.7 17.7l.8-3.1-3.1-.8'
+    'M14.3 19.5 12 17.2l-2.3 2.3M19.6 13.8l-3.1.8.8 3.1M17.3 6.3l-.8 3.1 3.1.8"/></svg>'
+)
 
 
 def compass(degrees: float) -> str:
@@ -542,9 +549,12 @@ def sheets(
     return out
 
 
-def tool_buttons(key: str, sheet: Mapping[str, Any]) -> Markup:
-    """The camera and hour-by-hour buttons after a mountain's paragraph."""
-    name = html.escape(sheet["name"])
+def tool_buttons(
+    key: str, name: str, sheet: Mapping[str, Any], conditions_url: str | None = None
+) -> Markup:
+    """The camera and hour-by-hour buttons after a mountain's paragraph, then the
+    snowflake link to the resort's conditions page."""
+    name = html.escape(name)
     buttons = []
     if "cams" in sheet:
         buttons.append(
@@ -555,6 +565,11 @@ def tool_buttons(key: str, sheet: Mapping[str, Any]) -> Markup:
         buttons.append(
             f'<button class="tb" type="button" data-panel="wx" data-m="{key}"'
             f' aria-label="{name} hour by hour" aria-haspopup="dialog">{HOURS_ICON}</button>'
+        )
+    if conditions_url:
+        buttons.append(
+            f'<a class="tb" href="{html.escape(conditions_url)}" target="_blank"'
+            f' rel="noopener" aria-label="{name} conditions">{SNOW_ICON}</a>'
         )
     return Markup(f'<span class="tools">{"".join(buttons)}</span>')
 
@@ -572,14 +587,20 @@ def render_report(
     payload: ReportPayload,
     narrative: Narrative,
     webcams: Mapping[str, Sequence[Webcam]] | None = None,
+    conditions: Mapping[str, str] | None = None,
 ) -> str:
     """The report page: every page carries a checked narrative (J33).
 
     `webcams` (J53, from the roster at render time) and the payload's hours give a
-    mountain its sheet buttons; a page with neither is as before J53."""
+    mountain its sheet buttons; a page with neither is as before J53. `conditions`
+    (mountain key -> its resort conditions page, from the roster) adds the snowflake."""
     data = sheets(payload, webcams or {})
-    names = {m.key: m.name for m in payload.mountains}
-    tools = {names[key]: tool_buttons(key, sheet) for key, sheet in data.items()}
+    conditions = conditions or {}
+    tools = {
+        m.name: tool_buttons(m.key, m.name, data.get(m.key, {}), conditions.get(m.key))
+        for m in payload.mountains
+        if m.key in data or conditions.get(m.key)
+    }
     context: dict[str, Any] = {
         "p": payload,
         "narrative": narrative,

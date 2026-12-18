@@ -594,6 +594,25 @@ def test_no_cams_and_no_hours_no_sheet() -> None:
     assert 'class="tools"' not in html and 'id="sheet"' not in html and "sheets" not in html
 
 
+def test_conditions_link_follows_the_sheet_buttons() -> None:
+    p = with_hours(recorded(), ["killington"])
+    url = "https://killington.com/mountain-report"
+    html = page.render_report(p, SHEET_NARRATIVE, conditions={"killington": url, "pico": url})
+    killington = re.findall(r"<p><b>Killington\.</b>.*?</p>", html, re.S)[1]
+    assert killington.index('data-panel="wx"') < killington.index(f'href="{url}"')
+    assert 'aria-label="Killington conditions"' in killington
+    assert 'target="_blank" rel="noopener"' in killington
+    # A link alone still gets the tools, without a sheet for it.
+    pico = re.findall(r"<p><b>Pico\.</b>.*?</p>", html, re.S)[0]
+    assert f'href="{url}"' in pico and "data-panel" not in pico
+    assert list(sheet_data(html)) == ["killington"]
+
+
+def test_no_conditions_no_link() -> None:
+    html = page.render_report(recorded(), SHEET_NARRATIVE)
+    assert 'conditions"' not in html and 'class="tools"' not in html
+
+
 def test_the_hour_table_rows() -> None:
     p = with_hours(recorded(), ["killington"])
     html = page.render_report(p, SHEET_NARRATIVE)

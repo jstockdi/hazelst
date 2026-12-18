@@ -151,3 +151,18 @@ def test_webcams_embed_a_video_or_a_channels_live_stream(tmp_path: Path) -> None
 def test_bad_webcams_are_rejected(tmp_path: Path, cam: dict[str, str]) -> None:
     with pytest.raises(config.ConfigError):
         config.load_mountains(roster_with(tmp_path, [cam]))
+
+
+def test_roster_conditions_urls() -> None:
+    urls = {m.key: m.conditions_url for m in config.load({}).mountains}
+    assert all(u and u.startswith("https://") for u in urls.values())
+
+
+@pytest.mark.parametrize("url", ["http://killington.com/", 'https://x.com/"><script>'])
+def test_bad_conditions_urls_are_rejected(tmp_path: Path, url: str) -> None:
+    entry = json.loads(config.DEFAULT_MOUNTAINS.read_text())[0]
+    entry["conditions_url"] = url
+    path = tmp_path / "mountains.json"
+    path.write_text(json.dumps([entry]))
+    with pytest.raises(ValueError):
+        config.load_mountains(path)
