@@ -1,11 +1,13 @@
-"""Open-Meteo precipitation-type fields (J40): collected at every ingest, read by nothing.
+"""Open-Meteo precipitation-type fields (J40): collected at every ingest.
+
+Only the summit `weather_code` is read, by `derive` for each day's sky.
 
 Three requests per elevation, sent one at a time after every existing source
 is stored, each with its own variables (`GROUPS`): the global models, the
 finer models, and NBM alone (its probabilities and snow level would be
 undefined columns for the others, and Open-Meteo counts variables x models).
 The rows go to `forecast_precip`, never `forecast_hourly`, and the fetches
-carry their own `source`, so no reader of the forecast sees them.
+carry their own `source`, so the snow numbers never see them.
 
 `grid_cells()` reads the grid cell behind each model's series once
 (`model_grid`). Open-Meteo picks the cell by elevation match, so summit and

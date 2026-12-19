@@ -22,6 +22,7 @@ from hazelst.models import (
     Outlook,
     PrecipType,
     ReportPayload,
+    Sky,
     StormLow,
     StormType,
     TrackType,
@@ -68,6 +69,8 @@ class DigestDay(_Model):
     lo_f: float | None = None
     gust_mph: float | None = None
     freezing_level_ft: float | None = None
+    # The summit sky from 9 AM to 4 PM; None when it is not known.
+    sky: Sky | None = None
     tags: list[str] = Field(default_factory=list)
 
     def type_at(self, elevation: Elevation) -> PrecipType:
@@ -257,6 +260,7 @@ def from_payload(
                     lo_f=d.lo_f,
                     gust_mph=d.gust_mph,
                     freezing_level_ft=d.freezing_level_ft,
+                    sky=d.sky,
                     tags=[t for t in d.tags if t in DIGEST_TAGS],
                 )
                 for d in m.forecast.days

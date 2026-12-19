@@ -1,4 +1,5 @@
 import json
+from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
@@ -473,3 +474,50 @@ def test_settle_types_changes_only_the_summit_type() -> None:
     before = forecast.model_copy(update={"mountains": [changed]})
     (after,) = derive.settle_types(before).mountains
     assert after.days[0] == day.model_copy(update={"precip_type": "mix"})
+
+
+# --- sky ---------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("codes", "want"),
+    [
+        ([0, 1, 0, 1], "sunny"),
+        ([0, 0, 3, 3], "partly_sunny"),  # clear mornings, overcast afternoons
+        ([2, 2, 3, 3], "cloudy"),
+        ([3, 45, 71, 61], "cloudy"),  # overcast, fog, snow, rain
+        ([], None),
+    ],
+)
+def test_day_sky_from_weather_codes(codes: list[int], want: str | None) -> None:
+    assert derive.day_sky(codes) == want
+
+
+def sky_rows(model: str, code_at: Callable[[int], int]) -> list[derive.SkyRow]:
+    return [
+        derive.SkyRow("killington", model, (START + timedelta(hours=i)).isoformat(), code_at(i))
+        for i in range(120)
+    ]
+
+
+def test_each_day_sky_is_the_lift_day_of_the_used_models() -> None:
+    """9 AM-4 PM only (overcast nights do not count), and a stale model is left out."""
+    fresh = ("gfs_global", "ecmwf_ifs025")
+    rows = [r for m in fresh for r in hourly(m, "summit")]
+    rows += hourly("gem_global", "summit", issued=START - timedelta(hours=30))
+    # Clear 9-4 on day 0, overcast the rest; the stale model says overcast all day.
+    sky = [r for m in fresh for r in sky_rows(m, lambda i: 0 if 3 <= i <= 10 else 3)]
+    sky += sky_rows("gem_global", lambda i: 3)
+    forecast = derive.derive(
+        [KILLINGTON],
+        derive.Inputs(rows, [], {}, sky=sky),
+        for_date=DAY,
+        as_of=AS_OF,
+    )
+    days = forecast.mountains[0].days
+    assert [d.sky for d in days] == ["sunny", "cloudy", "cloudy", "cloudy", "cloudy"]
+
+
+def test_no_codes_leave_the_sky_unknown() -> None:
+    forecast = run(three_models())
+    assert {d.sky for d in forecast.mountains[0].days} == {None}

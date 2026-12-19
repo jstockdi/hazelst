@@ -32,6 +32,12 @@ Each precip word is read at the elevation named nearest to it in its phrase
 (base or summit words); with none it describes the summit, except freezing
 rain, which holds wherever the digest has it on that mountain-day
 (`freezing_rain_at`).
+
+Sky words (sunny, partly sunny, cloudy) are claims like precip words: each must
+fit the day's `sky` on at least one of its phrase's days (days with no `sky` are
+not checked). A temperature (°F)
+must be within 2°F of a high or low of that mountain on any day, since a number
+often trails the day it is about ("cloudy Saturday, summit highs 18-25°F").
 """
 
 from __future__ import annotations
@@ -44,7 +50,7 @@ from typing import Literal
 
 from hazelst.agents.schemas import ReportDraft
 from hazelst.digest import DigestDay, DigestMountain, DigestWindow, ReportDigest
-from hazelst.models import Elevation, PrecipType, WindowKey
+from hazelst.models import Elevation, PrecipType, Sky, WindowKey
 
 Rule = Literal[
     "headline",
@@ -59,9 +65,11 @@ Rule = Literal[
     "voice",
     "snow_line",
     "outlook",
+    "weather",
 ]
 
 SNOW_TOLERANCE_IN = 0.5
+TEMP_TOLERANCE_F = 2
 
 
 @dataclass(frozen=True)
@@ -83,7 +91,7 @@ PRECIP_WORDS: tuple[tuple[PrecipType, re.Pattern[str]], ...] = (
         re.compile(r"freezing (?:rain|drizzle)|\bice\b|\bicy\b|\bicing\b|\bglaze[ds]?\b", re.I),
     ),
     ("snow", re.compile(r"\bsnow (?:showers?|squalls?)\b", re.I)),
-    ("mix", re.compile(r"wintry mix|\bmix(?:ed|es)?\b|\bsleet\b", re.I)),
+    ("mix", re.compile(r"wintry mix|\bmix(?:ed|es)?\b(?! sun)|\bsleet\b", re.I)),  # not "mixed sun"
     ("rain", re.compile(r"\brain(?:s|y|ing|fall)?\b|\bdrizzle\b|\bshowers?\b", re.I)),
     ("snow", re.compile(r"\bsnow(?:s|fall|ing|y)?\b|\bdusting\b|\bflurries\b|\bpowder\b", re.I)),
     ("dry", re.compile(r"\bdry\b|\bdries\b|\bdrying\b", re.I)),
@@ -151,6 +159,51 @@ STORM_TYPE_WORDS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("ice_storm", re.compile(r"ice storm|cold[- ]air damming", re.I)),
     ("upslope", re.compile(r"\bupslope\b", re.I)),
 )
+
+# Sky words, matched in this order; an earlier match claims its span ("partly cloudy"
+# is partly sunny, not cloudy). Each accepts these digest skies.
+SKY_WORDS: tuple[tuple[str, re.Pattern[str], frozenset[Sky]], ...] = (
+    (
+        "mostly cloudy",
+        re.compile(r"\bmostly (?:cloudy|gr[ae]y)\b", re.I),
+        frozenset({"cloudy", "partly_sunny"}),
+    ),
+    (
+        "mostly sunny",
+        re.compile(r"\bmostly (?:sunny|clear)\b", re.I),
+        frozenset({"sunny", "partly_sunny"}),
+    ),
+    (
+        "partly sunny",
+        re.compile(
+            r"\bpartly (?:sunny|cloudy)\b|\bsun and clouds\b"
+            r"|\bsome sun\b|\bbreaks of sun\b|\bmixed sun\b",
+            re.I,
+        ),
+        frozenset({"partly_sunny"}),
+    ),
+    (
+        "sunny",
+        re.compile(
+            r"\bsunny\b|\bsunshine\b|\bsun\b|\bbluebird\b|\bblue skies?\b"
+            r"|\bclear(?: skies?)?\b(?!\s+(?:of|out|the)\b)",
+            re.I,
+        ),
+        frozenset({"sunny", "partly_sunny"}),
+    ),
+    (
+        "cloudy",
+        re.compile(  # "NWS Gray" is the forecast office.
+            r"\bcloudy\b|\bclouds?\b|\bovercast\b|(?<!NWS )\bgr[ae]y\b|\bfog(?:gy)?\b", re.I
+        ),
+        frozenset({"cloudy", "partly_sunny"}),
+    ),
+)
+_INT = r"[-−]?\d+"
+TEMPERATURE = re.compile(rf"(?P<a>{_INT})(?:\s*(?:–|—|-|to)\s*(?P<b>{_INT}))?\s*°\s*F?", re.I)
+# A temperature right after "high(s)" or "low(s)" is that one; otherwise either.
+HIGH_BEFORE = re.compile(r"\bhighs?\b(?:\W+\w+){0,2}\W*$", re.I)
+LOW_BEFORE = re.compile(r"\blows?\b(?:\W+\w+){0,2}\W*$", re.I)
 
 WIND_WORDS = re.compile(r"\bwind|\bgust|\bhold", re.I)
 
@@ -347,8 +400,10 @@ class _Names:
 
 
 def _claims(text: str) -> bool:
-    return bool(precip_words(text)) or any(
-        not NOT_SNOW_AFTER.match(text[m.end() :]) for m in SNOW_AMOUNT.finditer(text)
+    return (
+        bool(precip_words(text))
+        or bool(sky_claims(text))
+        or any(not NOT_SNOW_AFTER.match(text[m.end() :]) for m in SNOW_AMOUNT.finditer(text))
     )
 
 
@@ -1116,6 +1171,88 @@ def _texts(draft: ReportDraft) -> list[tuple[str, str]]:
     ]
 
 
+def sky_claims(text: str) -> list[tuple[str, frozenset[Sky], str]]:
+    """Sky claims in a phrase: (sky word, skies it accepts, the word as written),
+    skipping negated ones ("no sun")."""
+    taken: list[tuple[int, int]] = []
+    found: list[tuple[int, str, frozenset[Sky], str]] = []
+    for name, pattern, accepted in SKY_WORDS:
+        for match in pattern.finditer(text):
+            start, end = match.span()
+            if any(start < b and a < end for a, b in taken):
+                continue
+            taken.append((start, end))
+            if NEGATION.search(text[:start]):
+                continue
+            found.append((start, name, accepted, match.group(0)))
+    return [(name, accepted, word) for _, name, accepted, word in sorted(found)]
+
+
+def _int(text: str) -> int:
+    return int(text.replace("−", "-"))
+
+
+def _temperatures(mountain: DigestMountain, kind: Literal["temp", "high", "low"]) -> list[float]:
+    days = mountain.days
+    highs = [d.hi_f for d in days if d.hi_f is not None]
+    lows = [d.lo_f for d in days if d.lo_f is not None]
+    return highs if kind == "high" else lows if kind == "low" else highs + lows
+
+
+def check_weather(draft: ReportDraft, digest: ReportDigest) -> list[CheckError]:
+    """Sky words fit the day's `sky`; a temperature is one of the mountain's highs or lows."""
+    errors: list[CheckError] = []
+    seen: set[tuple[str, str, str, str]] = set()
+    for clause in _sections(draft, digest):
+        if not clause.mountains:
+            continue
+        clause_days = clause.days or digest.days
+        for name, accepted, word in sky_claims(clause.text):
+            for mountain in clause.mountains:
+                # Days with no sky (payloads stored before it) are not checked.
+                days = [d for day in clause_days if (d := mountain.day(day)) and d.sky]
+                if not days or any(d.sky in accepted for d in days):
+                    continue
+                label = _day_label(clause.days) if clause.days else "any day"
+                key = (mountain.key, label, clause.section, word.lower())
+                if key in seen:
+                    continue
+                seen.add(key)
+                skies = "/".join(sorted({d.sky for d in days if d.sky}))
+                errors.append(
+                    CheckError(
+                        "weather",
+                        f"{mountain.name} {label}: {clause.section} says {word!r} ({name});"
+                        f" sky is {skies}",
+                    )
+                )
+        for match in TEMPERATURE.finditer(clause.text):
+            before = clause.text[: match.start()]
+            kind: Literal["temp", "high", "low"] = (
+                "high"
+                if HIGH_BEFORE.search(before)
+                else "low"
+                if LOW_BEFORE.search(before)
+                else "temp"
+            )
+            values = [v for m in clause.mountains for v in _temperatures(m, kind)]
+            for group in ("a", "b"):
+                raw = match.group(group)
+                if raw is None or any(abs(_int(raw) - v) <= TEMP_TOLERANCE_F for v in values):
+                    continue
+                who = ", ".join(m.name for m in clause.mountains)
+                what = {"temp": "high or low", "high": "high", "low": "low"}[kind]
+                errors.append(
+                    CheckError(
+                        "weather",
+                        f"{clause.section}: {match.group(0).strip()!r} matches no summit {what}"
+                        f" for {who} (± {TEMP_TOLERANCE_F}°F)",
+                    )
+                )
+                break
+    return errors
+
+
 def check_voice(draft: ReportDraft, digest: ReportDigest) -> list[CheckError]:
     """No "X is the day" in any section; say what the day brings instead."""
     return [
@@ -1215,6 +1352,7 @@ RULES = (
     check_voice,
     check_snow_line,
     check_outlook,
+    check_weather,
 )
 
 

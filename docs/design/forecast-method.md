@@ -495,7 +495,7 @@ so the ranking and the narrative agree.
     "days": [
       { "date": "2026-11-26", "snow_in": 4, "range": [3, 6], "hi_f": 26, "lo_f": 14,
         "gust_mph": 32, "freezing_level_ft": 1800, "precip_in": 0.4,
-        "precip_type": "snow", "tags": ["nw_upslope"],
+        "precip_type": "snow", "sky": "cloudy", "tags": ["nw_upslope"],
         "by_model": { "gfs_seamless": 3.2, "ecmwf_ifs025": 4.1, "gem_seamless": 5.8,
                       "ecmwf_ifs": 4.4, "ncep_hrrr_conus": 3.9 } }
     ],

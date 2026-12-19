@@ -67,6 +67,10 @@ Cranmore, Sunday River, and Sugarloaf.
     that day and a day in the digest. When none is (only mixed or wet snow under
     about 2″, rain everywhere, or nothing worth chasing at an open mountain),
     there is no best bet.
+11. **Weather** closes each mountain's entry in one sentence: the sky by day
+    from `sky` (sunny, partly sunny, cloudy; skip a day whose `sky` is
+    `null`), then summit temperatures from `hi_f` and `lo_f` within 2°F
+    ("Sunny today, cloudy Saturday, summit highs 18–25°F.").
 
 ## Storm types
 

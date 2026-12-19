@@ -301,6 +301,11 @@ Verified by the J01 spike ([spikes/agent_sdk/](../../spikes/agent_sdk/README.md)
 - A snow-line or freezing-level height is within 700 ft of a
   `freezing_level_ft` for the phrase's mountains and days, or a height an NWS
   discussion states (`snow_line`).
+- A sky word (sunny, partly sunny, mostly cloudy, cloudy, gray, overcast)
+  fits the day's `sky` on at least one of the phrase's days, and a
+  temperature (°F) is within 2°F of a `hi_f` or `lo_f` of the phrase's
+  mountains ("highs" a `hi_f`, "lows" a `lo_f`) (`weather`). A day with no
+  `sky` is not checked.
 
 How `report_check.py` reads the prose (so a draft can be written to pass):
 
