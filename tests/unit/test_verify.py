@@ -246,6 +246,34 @@ def test_observed_never_returns_a_non_resort_source(tmp_path: Path) -> None:
     assert obs.source in verify.RESORT_SOURCES
 
 
+def _insert_48h(conn: sqlite3.Connection, obs_date: str, new_24h: float, new_48h: float) -> None:
+    conn.execute(
+        "INSERT INTO observation (mountain, source, obs_date, reported_at, new_24h_in,"
+        " new_48h_in, raw) VALUES ('sunday_river', 'resort', ?, ?, ?, ?, '{}')",
+        (obs_date, f"{obs_date}T12:51:00+00:00", new_24h, new_48h),
+    )
+
+
+def test_carried_over_24h_is_not_counted_twice(tmp_path: Path) -> None:
+    """Sunday River, 2026-12-17/18: 12″ reported, then the same 12″ left in the 24 h field."""
+    conn = db.connect(tmp_path / "c.db")
+    db.migrate(conn)
+    with db.transaction(conn):
+        _insert_48h(conn, "2026-12-16", 0.0, 0.0)
+        _insert_48h(conn, "2026-12-17", 12.0, 12.0)
+        _insert_48h(conn, "2026-12-18", 12.0, 12.0)  # carried over
+        _insert_48h(conn, "2026-12-19", 12.0, 12.0)  # still carried over (48 h stale too)
+        _insert_48h(conn, "2026-12-20", 6.0, 6.0)  # real: the previous day was 0
+        _insert_48h(conn, "2026-12-21", 4.0, 10.0)  # real: 6 + 4 = 10
+
+    def snow(day: date) -> float | None:
+        found = verify.observed(conn, "sunday_river", day)
+        return None if found is None else found.snow_in
+
+    days = [date(2026, 12, d) for d in range(16, 21)]
+    assert [snow(d) for d in days] == [12.0, 0.0, 0.0, 6.0, 4.0]
+
+
 def test_context_per_source(snow_day: sqlite3.Connection) -> None:
     ctx = verify.context(snow_day, BY_KEY["cranmore"], DAY)
     assert ctx[0] == ContextReport(
