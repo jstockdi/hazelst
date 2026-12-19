@@ -202,6 +202,7 @@ def _cmd_serve(args: argparse.Namespace) -> int:
         cfg.settings.db_path,
         signal_enabled=cfg.settings.signal_enabled,
         webcams={m.key: m.webcams for m in cfg.mountains},
+        conditions={m.key: m.conditions_url for m in cfg.mountains if m.conditions_url},
     )
     background = None
     if cfg.settings.scheduler:

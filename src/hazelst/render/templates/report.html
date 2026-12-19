@@ -89,7 +89,7 @@ document.querySelectorAll(".nm").forEach(function (b) {
   }
   x.addEventListener("click", close);
   document.addEventListener("keydown", function (e) { if (e.key === "Escape" && !sheet.hidden) close(); });
-  document.querySelectorAll(".tb").forEach(function (b) {
+  document.querySelectorAll("button.tb").forEach(function (b) {
     b.addEventListener("click", function () {
       var m = S[b.dataset.m], cam = b.dataset.panel === "cam";
       opener = b;

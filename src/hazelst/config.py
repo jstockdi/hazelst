@@ -114,6 +114,8 @@ class Mountain(BaseModel):
     nohrsc_pixel_elev_ft: int | None = Field(default=None, gt=0)
     # Live streams on the page's cams sheet (J53); none means no camera button.
     webcams: tuple[Webcam, ...] = ()
+    # The resort's own conditions page, linked from the page's snowflake; none, no link.
+    conditions_url: str | None = Field(default=None, pattern=r"^https://[^\s\"'<>]+$")
 
     @model_validator(mode="after")
     def _summit_above_base(self) -> Mountain:

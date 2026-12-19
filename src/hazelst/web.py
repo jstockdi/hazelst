@@ -176,9 +176,13 @@ def narrative_of(row: sqlite3.Row) -> Narrative:
     )
 
 
-def render_row(row: sqlite3.Row, webcams: Mapping[str, Sequence[Webcam]] | None = None) -> str:
+def render_row(
+    row: sqlite3.Row,
+    webcams: Mapping[str, Sequence[Webcam]] | None = None,
+    conditions: Mapping[str, str] | None = None,
+) -> str:
     payload = ReportPayload.model_validate_json(row["payload"], context=READ_STORED)
-    return page.render_report(payload, narrative_of(row), webcams)
+    return page.render_report(payload, narrative_of(row), webcams, conditions)
 
 
 def archive_entries(conn: sqlite3.Connection) -> list[page.ArchiveEntry]:
@@ -232,9 +236,11 @@ def create_app(
     registry: CollectorRegistry = REGISTRY,
     signal_enabled: bool = False,
     webcams: Mapping[str, Sequence[Webcam]] | None = None,
+    conditions: Mapping[str, str] | None = None,
 ) -> Starlette:
     """The web app. `webcams` (mountain key -> its streams, from the roster) gives every
-    page, old ones too, its cams sheets (J53)."""
+    page, old ones too, its cams sheets (J53); `conditions` (mountain key -> its resort
+    conditions page) its snowflake links."""
     build = Info("hazelst_build", "Running hazelst build", registry=registry)
     build.info({"version": __version__, "code_version": db.code_version()})
     registry.register(FreshnessCollector(db_path, signal_enabled))
@@ -269,7 +275,7 @@ def create_app(
             if row is None:
                 message = "No report yet." if fallback_latest else f"No report for {for_date}."
                 return 404, "text/html", page.render_not_found(message)
-            return 200, "text/html", render_row(row, webcams)
+            return 200, "text/html", render_row(row, webcams, conditions)
 
         return build
 
