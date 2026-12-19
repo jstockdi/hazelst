@@ -766,7 +766,9 @@ the forecast or the report is ≥ 0.5″.
   plays no part in SnoCountry history. Live reports use the local date of
   the page's own update time (`dor_html` "Updated …" ET, `mtnpowder`
   `LastUpdate`, `boyne_reportpal` `updated`, `cranmore_html` date only), and
-  `forecast-verify` takes the earliest non-stale report of that date. As of
+  `forecast-verify` takes the earliest non-stale report of that date issued
+  before noon local; a resort that reported only from noon on scores nothing
+  for the day before (decisions row 44). As of
   2026-11-27 the live feed has no snow day to measure (all values 0 or NULL;
   the Killington and Pico pages still read "Updated" 2026-11-15).
 - **Not changed.** No code explains the leads, and no one shift fits a

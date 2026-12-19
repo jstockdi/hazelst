@@ -278,9 +278,11 @@ CREATE INDEX snow_report_ending_at ON snow_report (ending_at);  -- migration 000
    (7:00, 8:15, 2:40; raw mean and each model)
    against the resort's own reported snow and nothing else (decisions row 24):
    day X (6 AM X to 6 AM X + 1) reads obs_date X + 1, the earliest non-stale
-   resort report that day (`resort_llm` only without an adapter value), else
-   the `snocountry` row for obs_date X + 1 (the same resort number,
-   republished); else `NO_OBS`. PNS, LSR, GHCN, and NOHRSC values for the day
+   resort report that day issued before noon local (`resort_llm` only without
+   an adapter value), else the `snocountry` row for obs_date X + 1 (the same
+   resort number, republished); else `NO_OBS`. A resort whose first report on
+   X + 1 comes at noon or later scores nothing for day X, SnoCountry's copy
+   included (decisions row 44). PNS, LSR, GHCN, and NOHRSC values for the day
    are recorded beside the score as context (J26), never as the observation:
    `verification.context` lists the NOHRSC 24 h grid ending 12Z on X + 1 at
    the mountain's pixel, and each PNS / LSR / GHCN report within 20 mi of the

@@ -4,13 +4,21 @@ A report date X has a 1d window from 6 AM X to 6 AM X + 1 (local). Each
 mountain is scored only against the snow its resort reported for that day
 (decisions row 24, data-model.md "How the data compounds"):
 
-1. `resort`: the earliest non-stale resort report on X + 1 with a 24 h value
-   (then `resort_llm`, which never overrides an adapter value); when the
-   24 h value plus the previous day's exceeds the report's own 48 h value,
-   the resort carried yesterday's snow over and the day gets the remainder;
+1. `resort`: the earliest non-stale resort report on X + 1 with a 24 h value,
+   issued before noon local (then `resort_llm`, which never overrides an
+   adapter value); when the 24 h value plus the previous day's exceeds the
+   report's own 48 h value, the resort carried yesterday's snow over and the
+   day gets the remainder;
 2. `snocountry`: the resort-reported value SnoCountry holds for obs_date X + 1
-   (an inferred zero counts: the resort reported a base depth that day);
+   (an inferred zero counts: the resort reported a base depth that day), only
+   when the resort has no report on X + 1 from noon on;
 3. none: `NO_OBS`.
+
+A resort whose first report on X + 1 comes at noon or later is updating during
+X + 1, not reporting the 24 h that ended that morning: its 24 h value overlaps
+day X + 1 and is counted again by the next morning's report. SnoCountry's row
+for that date copies the same update, so neither scores day X (Killington,
+2026-12-16 2:18 PM: 3″, then 9″ in 24 h and 9″ in 48 h the next morning).
 
 Every other source's value for the day is recorded beside the score as
 `context` (`verification.context`, the accumulation's days, the writer's
@@ -43,7 +51,7 @@ import sqlite3
 from collections import Counter
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import astuple, dataclass
-from datetime import date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Literal
 from zoneinfo import ZoneInfo
 
@@ -66,6 +74,7 @@ RESORT_SOURCES = ("resort", "resort_llm", "snocountry")  # the only sources scor
 NOHRSC_PLACE = "NOHRSC 24 h grid"
 CARRY_DEPTH = 3  # days back a carried-over 24 h value is checked against the 48 h value
 CARRY_TOLERANCE_IN = 0.5  # rounding slack between a resort's 24 h and 48 h fields
+MORNING_REPORT_BEFORE = 12  # local hour: a later first report on X + 1 is an update
 
 
 @dataclass(frozen=True)
@@ -117,16 +126,16 @@ def _local(day: date, hour: int, tz: str) -> datetime:
     return datetime.combine(day, time(hour), ZoneInfo(tz))
 
 
-# (id, 24 h, 48 h, 7 d, season); 24 h is never NULL (the query requires it)
-ResortRow = tuple[int, float, float | None, float | None, float | None]
+# (id, 24 h, 48 h, 7 d, season, reported_at); 24 h is never NULL (the query requires it)
+ResortRow = tuple[int, float, float | None, float | None, float | None, str]
 
 
 def _first_resort_row(
     conn: sqlite3.Connection, mountain: str, source: str, obs_date: date
 ) -> ResortRow | None:
-    """(id, 24 h, 48 h, 7 d, season) of the day's earliest non-stale report with a 24 h value."""
+    """The day's earliest non-stale report with a 24 h value."""
     row: ResortRow | None = conn.execute(
-        "SELECT id, new_24h_in, new_48h_in, new_7d_in, season_in FROM observation"
+        "SELECT id, new_24h_in, new_48h_in, new_7d_in, season_in, reported_at FROM observation"
         " WHERE mountain = ? AND source = ? AND obs_date = ? AND new_24h_in IS NOT NULL"
         " AND coalesce(json_extract(raw, '$.stale'), 0) = 0"
         " ORDER BY reported_at, id LIMIT 1",
@@ -135,17 +144,32 @@ def _first_resort_row(
     return row
 
 
+def _is_morning(row: ResortRow, obs_date: date, tz: str) -> bool:
+    return _instant(row[5]) < _local(obs_date, MORNING_REPORT_BEFORE, tz)
+
+
+def _instant(text: str) -> datetime:
+    moment = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
+
+
 def _resort(
-    conn: sqlite3.Connection, mountain: str, obs_date: date, depth: int = CARRY_DEPTH
-) -> Observed | None:
+    conn: sqlite3.Connection, mountain: str, obs_date: date, tz: str, depth: int = CARRY_DEPTH
+) -> tuple[Observed | None, bool]:
+    """(the morning report on obs_date, whether the resort reported only from noon on)."""
+    late = False
     for source in ("resort", "resort_llm"):
         row = _first_resort_row(conn, mountain, source, obs_date)
-        if row is not None:
-            snow = row[1]
-            if depth > 0 and snow > 0:
-                snow = _uncarried(conn, mountain, source, obs_date, row, depth)
-            return Observed(snow, source, f"observation:{row[0]}")
-    return None
+        if row is None:
+            continue
+        if not _is_morning(row, obs_date, tz):
+            late = True
+            continue
+        snow = float(row[1])
+        if depth > 0 and snow > 0:
+            snow = _uncarried(conn, mountain, source, obs_date, row, tz, depth)
+        return Observed(snow, source, f"observation:{row[0]}"), False
+    return None, late
 
 
 def _uncarried(
@@ -154,6 +178,7 @@ def _uncarried(
     source: str,
     obs_date: date,
     row: ResortRow,
+    tz: str,
     depth: int,
 ) -> float:
     """The day's 24 h value with the previous day's snow taken out when the resort
@@ -161,7 +186,7 @@ def _uncarried(
 
     A resort that has not reset its 24 h field still shows the previous day's
     total (Sunday River, 2026-12-18: 24 h 12″, 48 h 12″, the day after a 12″
-    report). A report whose snow fields all match the previous day's first
+    report). A report whose snow fields all match the previous day's first morning
     report is carried over whole: 0. Otherwise the report's own 48 h value
     bounds the two days together, so the day gets at most the 48 h value less
     the previous day's snow.
@@ -169,14 +194,14 @@ def _uncarried(
     snow_24h = row[1]
     prev_day = obs_date - timedelta(days=1)
     prev_row = _first_resort_row(conn, mountain, source, prev_day)
-    if prev_row is not None and tuple(prev_row[1:]) == tuple(row[1:]):
+    if prev_row is not None and _is_morning(prev_row, prev_day, tz) and prev_row[1:5] == row[1:5]:
         return 0.0
     if row[2] is None:
         return snow_24h
     snow_48h = row[2]
     if snow_48h < snow_24h:
         return snow_24h  # the report contradicts itself; keep what it says
-    prev = _resort(conn, mountain, prev_day, depth - 1)
+    prev, _ = _resort(conn, mountain, prev_day, tz, depth - 1)
     if prev is None or snow_24h + prev.snow_in <= snow_48h + CARRY_TOLERANCE_IN:
         return snow_24h
     return max(0.0, snow_48h - prev.snow_in)
@@ -196,12 +221,15 @@ def observed(
 ) -> Observed | None:
     """The snow the resort reported for 6 AM `day` to 6 AM the next day, or None.
 
-    Only resort-reported values count (decisions row 24): the live report,
-    else SnoCountry's copy for the same date. Resort values are keyed by
-    obs_date, so `tz` is unused; callers pass it alongside `context`.
+    Only resort-reported values count (decisions row 24): the live morning
+    report, else SnoCountry's copy for the same date. A resort that reported
+    only from noon on (local, `tz`) scores nothing (decisions row 44).
     """
     obs_date = day + timedelta(days=1)
-    return _resort(conn, mountain, obs_date) or _snocountry(conn, mountain, obs_date)
+    found, late = _resort(conn, mountain, obs_date, tz)
+    if found is not None or late:
+        return found
+    return _snocountry(conn, mountain, obs_date)
 
 
 # --- context: every other source for the day --------------------------------------

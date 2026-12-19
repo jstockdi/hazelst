@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 import httpx
@@ -272,6 +272,62 @@ def test_carried_over_24h_is_not_counted_twice(tmp_path: Path) -> None:
 
     days = [date(2026, 12, d) for d in range(16, 21)]
     assert [snow(d) for d in days] == [12.0, 0.0, 0.0, 6.0, 4.0]
+
+
+def test_a_late_report_is_not_carried_over(tmp_path: Path) -> None:
+    """Killington 2026-12-16/17: the 2:18 PM 3″ is not the previous day's snow.
+
+    The next morning's 9″ (48 h: 9″) already holds it, so the carry check
+    leaves the 9″ whole rather than taking the 3″ out.
+    """
+    conn = db.connect(tmp_path / "late-carry.db")
+    db.migrate(conn)
+    with db.transaction(conn):
+        for reported_at, snow in (
+            ("2026-12-16T19:18:00+00:00", 3.0),
+            ("2026-12-17T10:03:00+00:00", 9.0),
+        ):
+            conn.execute(
+                "INSERT INTO observation (mountain, source, obs_date, reported_at, new_24h_in,"
+                " new_48h_in, raw) VALUES ('killington', 'resort', ?, ?, ?, ?, '{}')",
+                (reported_at[:10], reported_at, snow, snow),
+            )
+    assert verify.observed(conn, "killington", date(2026, 12, 15)) is None
+    found = verify.observed(conn, "killington", date(2026, 12, 16))
+    assert found is not None and found.snow_in == 9.0
+
+
+def test_observed_skips_a_report_first_issued_after_the_morning(tmp_path: Path) -> None:
+    """Killington 2026-12-16: a 2:18 PM update is not the 24 h ending that morning.
+
+    Its 3″ fell after 6 AM on the 16th and the next morning's 9″ (48 h: 9″)
+    counts it again, so neither it nor SnoCountry's copy scores the 15th.
+    """
+    conn = db.connect(tmp_path / "late.db")
+    db.migrate(conn)
+    day = date(2026, 12, 15)
+    with db.transaction(conn):
+        insert_resort(conn, "killington", "2026-12-16", "2026-12-16T19:18:00+00:00", 3.0)
+        insert_resort(
+            conn, "killington", "2026-12-16", "2026-12-16T13:00:00+00:00", 4.0, source="snocountry"
+        )
+        insert_resort(conn, "killington", "2026-12-17", "2026-12-17T10:03:00+00:00", 9.0)
+        # Sugarbush: a late adapter report, but a morning conditions-extract value.
+        insert_resort(conn, "sugarbush", "2026-12-16", "2026-12-16T17:00:00+00:00", 2.0)
+        insert_resort(
+            conn, "sugarbush", "2026-12-16", "2026-12-16T12:10:00+00:00", 1.0, source="resort_llm"
+        )
+        # Stratton: no resort row at all, so SnoCountry still stands in.
+        insert_resort(
+            conn, "stratton", "2026-12-16", "2026-12-16T13:00:00+00:00", 0.0, source="snocountry"
+        )
+    assert verify.observed(conn, "killington", day) is None
+    next_day = verify.observed(conn, "killington", day + timedelta(days=1))
+    assert next_day is not None and next_day.snow_in == 9.0
+    sugarbush = verify.observed(conn, "sugarbush", day)
+    assert sugarbush is not None and (sugarbush.snow_in, sugarbush.source) == (1.0, "resort_llm")
+    stratton = verify.observed(conn, "stratton", day)
+    assert stratton is not None and stratton.source == "snocountry"
 
 
 def test_context_per_source(snow_day: sqlite3.Connection) -> None:
