@@ -13,6 +13,7 @@ import httpx
 import pytest
 
 from hazelst import config, db, derive, fine, jobs, learn, ratio
+from hazelst.models import Forecast
 from hazelst.sources import base, open_meteo
 from hazelst.sources import open_meteo_precip as precip
 from tests.support import FIXTURES, load_fixtures, replay_client, replay_transport
@@ -288,9 +289,22 @@ def test_its_success_does_not_stand_in_for_the_forecast(tmp_path: Path) -> None:
 # --- no forecast change --------------------------------------------------------------------
 
 
-def test_no_reader_sees_the_new_fields(tmp_path: Path) -> None:
-    """Report inputs, derived numbers, and learned inputs with and without the fields."""
+def without_sky(forecast: Forecast) -> Forecast:
+    return forecast.model_copy(
+        update={
+            "mountains": [
+                m.model_copy(update={"days": [d.model_copy(update={"sky": None}) for d in m.days]})
+                for m in forecast.mountains
+            ]
+        }
+    )
+
+
+def test_only_the_sky_reads_the_new_fields(tmp_path: Path) -> None:
+    """Report inputs, derived numbers, and learned inputs with and without the fields:
+    the weather codes set each day's sky and change nothing else."""
     out = []
+    skies = []
     for name, fixtures in (
         ("without", load_fixtures(FORECAST)),
         ("with", [*load_fixtures(FORECAST), *load_fixtures(PRECIP)]),
@@ -302,12 +316,16 @@ def test_no_reader_sees_the_new_fields(tmp_path: Path) -> None:
         run_id = derive.latest_ingest_run(conn)
         assert run_id is not None
         inputs = derive.load_inputs(conn, run_id, AS_OF)
-        raw = derive.derive(config.load({}).mountains, inputs, for_date=DAY, as_of=AS_OF)
+        with_sky = derive.derive(config.load({}).mountains, inputs, for_date=DAY, as_of=AS_OF)
+        skies.append({d.sky for m in with_sky.mountains for d in m.days})
+        raw = without_sky(with_sky)
         ratios = ratio.Ratios.load(conn)
         by_ratio = ratio.compute(raw, inputs.hourly, ratios)
         out.append(
             (
                 sorted(inputs.hourly, key=lambda r: tuple(str(v) for v in r)),
+                inputs.nws,
+                inputs.pressure,
                 raw,
                 by_ratio,
                 fine.compute(raw, inputs.hourly, ratios, by_ratio),
@@ -319,6 +337,8 @@ def test_no_reader_sees_the_new_fields(tmp_path: Path) -> None:
         count = conn.execute("SELECT count(*) FROM forecast_precip").fetchone()[0]
         assert (count > 0) == (name == "with")
     assert out[0] == out[1]
+    assert skies[0] == {None}
+    assert skies[1] - {None}
 
 
 # --- grid cells ------------------------------------------------------------------------------

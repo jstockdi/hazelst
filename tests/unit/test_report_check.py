@@ -959,3 +959,98 @@ def test_an_entry_that_leaves_out_a_mixed_days_snow_fails(text: str) -> None:
 )
 def test_an_entry_with_a_mixed_days_rain_and_snow_passes(text: str) -> None:
     assert mixed_errors(text) == []
+
+
+# --- weather ---------------------------------------------------------------------------------
+# The 2026-11-28 digest with a sky per day: cloudy Saturday through Monday, sunny Tuesday,
+# partly sunny Wednesday, at every mountain.
+
+NOV_28_SKY = ["cloudy", "cloudy", "cloudy", "sunny", "partly_sunny"]
+
+
+def nov_28_sky() -> ReportDigest:
+    data = nov_28().model_dump(mode="json")
+    for m in data["mountains"]:
+        for day, sky in zip(m["days"], NOV_28_SKY, strict=True):
+            day["sky"] = sky
+    return ReportDigest.model_validate(data)
+
+
+def weather_errors(**entries: str) -> list[str]:
+    return [
+        str(e)
+        for e in check(nov_28_draft(mountains=nov_28_entries(**entries)), nov_28_sky())
+        if e.rule == "weather"
+    ]
+
+
+def test_prompt_example_passes_with_skies() -> None:
+    assert errors_for(nov_28_sky()) == []
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Sunny Tuesday, gray today.",
+        "Partly sunny Wednesday, overcast through Monday.",
+        "Mostly cloudy Wednesday, clear Tuesday.",
+        "Some sun Wednesday and a bluebird Tuesday.",
+        "NWS Gray keeps the clouds through Monday.",
+        "No sun through Monday.",
+    ],
+)
+def test_sky_words_that_fit_pass(text: str) -> None:
+    assert weather_errors(killington=text) == []
+
+
+@pytest.mark.parametrize(
+    ("text", "word"),
+    [
+        ("Sunny today.", "Sunny"),
+        ("Cloudy Tuesday.", "Cloudy"),
+        ("Gray today, gray Tuesday.", "gray"),
+        ("Partly sunny Saturday.", "Partly sunny"),
+    ],
+)
+def test_sky_words_that_contradict_the_day_fail(text: str, word: str) -> None:
+    (error,) = weather_errors(killington=text)
+    assert f"says {word!r}" in error and error.startswith("weather: Killington")
+
+
+@pytest.mark.parametrize(
+    ("text", "flagged"), [("Mixed sun Wednesday.", False), ("Mixed Wednesday.", True)]
+)
+def test_mixed_sun_is_not_a_precip_mix(text: str, flagged: bool) -> None:
+    draft = nov_28_draft(mountains=nov_28_entries(killington=text))
+    assert ("precip_type" in rules(check(draft, nov_28_sky()))) is flagged
+
+
+def test_unknown_sky_is_not_checked() -> None:
+    draft = nov_28_draft(mountains=nov_28_entries(killington="Sunny today."))
+    assert "weather" not in rules(check(draft, nov_28()))
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Summit highs 23–36°F.",  # Killington: highs 23-36, lows 16-27
+        "Lows near 16°F Tuesday.",
+        "A 30°F day today.",  # within 2°F of Saturday's high, 29
+    ],
+)
+def test_temperatures_from_the_digest_pass(text: str) -> None:
+    assert weather_errors(killington=text) == []
+
+
+@pytest.mark.parametrize(
+    ("text", "number"),
+    [
+        ("Summit highs 23–45°F.", "23–45°F"),
+        ("Highs near 16°F Tuesday.", "16°F"),  # a low, not a high
+        ("Lows near 36°F.", "36°F"),  # a high, not a low
+        ("A frigid 5°F.", "5°F"),
+    ],
+)
+def test_temperatures_not_in_the_digest_fail(text: str, number: str) -> None:
+    (error,) = weather_errors(killington=text)
+    assert repr(number) in error

@@ -11,6 +11,8 @@ WindowKey = Literal["1d", "3d", "5d"]
 Confidence = Literal["high", "medium", "low"]
 PrecipType = Literal["snow", "ice", "rain", "mix", "dry"]
 Elevation = Literal["summit", "base"]
+# The summit sky through the lift day (derive.day_sky): sun, a mix of sun and clouds, or gray.
+Sky = Literal["sunny", "partly_sunny", "cloudy"]
 # J54: the tracks (how the low moves), then the processes, then `upslope` (the tag).
 StormType = Literal[
     "clipper",
@@ -86,6 +88,9 @@ class ForecastDay(_Model):
     # The min-max of the models behind `snow_in` (same method, same models), for the
     # page's in-cell range; day 1's is the 1d window's. None on payloads stored before J38.
     range: tuple[float, float] | None = None
+    # The summit sky from 9 AM to 4 PM (derive.day_sky); None on payloads stored
+    # before it, or when no model gave a weather code for those hours.
+    sky: Sky | None = None
 
 
 ForecastMethod = Literal["raw_mean", "resort_ratio"]

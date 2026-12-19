@@ -12,6 +12,8 @@
   the 1d and 3d windows; the grids end after about three days.
 - Freezing level comes from GFS only; 850 hPa direction too (directions do
   not average).
+- Each day's summit sky comes from the models' WMO weather codes from 9 AM to
+  4 PM (`day_sky`), read from `forecast_precip`.
 
 `load_inputs()` reads those rows for one ingest run, and `store()` writes
 `forecast_window` and `forecast_day`.
@@ -25,6 +27,7 @@ from collections import defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
+from typing import NamedTuple
 from zoneinfo import ZoneInfo
 
 from hazelst import storms
@@ -37,6 +40,7 @@ from hazelst.models import (
     ForecastWindow,
     ModelRun,
     MountainForecast,
+    Sky,
     WindowKey,
 )
 from hazelst.sources import discussions, open_meteo
@@ -53,6 +57,21 @@ FREEZING_LEVEL_MODEL = "gfs_global"
 DIRECTION_MODEL = "gfs_global"
 MM_PER_IN = 25.4
 DAY_MIN_HOURS = 23  # a model's day counts when its run covers a full day (23 for spring DST)
+# The lift day the sky describes: 9 AM to 4 PM local, as hours after the 6 AM anchor.
+SKY_HOURS = range(3, 11)
+# Mean cloud score (0 clear, 1 partly cloudy, 2 overcast or wet) below which a day is
+# sunny, then partly sunny; cloudy at or above the second.
+SKY_SUNNY_BELOW = 0.75
+SKY_PARTLY_BELOW = 1.5
+
+
+class SkyRow(NamedTuple):
+    """One model-hour's WMO weather code at a mountain's summit (`forecast_precip`)."""
+
+    mountain: str
+    model: str
+    valid_at: str
+    weather_code: int
 
 
 @dataclass(frozen=True)
@@ -64,6 +83,7 @@ class Inputs:
     discussions: Mapping[str, str]  # office -> latest AFD text
     ingest_run_id: int | None = None
     pressure: Sequence[PressureRow] = ()  # the track points (J54)
+    sky: Sequence[SkyRow] = ()  # summit weather codes, for each day's sky
 
 
 # --- small helpers ----------------------------------------------------------------
@@ -105,6 +125,27 @@ def _total(values: Iterable[float | None]) -> float:
 def _mean(values: Iterable[float | None]) -> float | None:
     present = [v for v in values if v is not None]
     return sum(present) / len(present) if present else None
+
+
+def cloud_score(code: int) -> int:
+    """0 for a clear or mainly clear hour, 1 for partly cloudy, 2 for overcast, fog,
+    or any precipitation (WMO codes 3 and up)."""
+    return 0 if code <= 1 else 1 if code == 2 else 2
+
+
+def day_sky(codes: Iterable[int]) -> Sky | None:
+    """The sky over a set of model-hours by their mean cloud score; None with no codes."""
+    scores = [cloud_score(c) for c in codes]
+    if not scores:
+        return None
+    mean = sum(scores) / len(scores)
+    return (
+        "sunny"
+        if mean < SKY_SUNNY_BELOW
+        else "partly_sunny"
+        if mean < SKY_PARTLY_BELOW
+        else "cloudy"
+    )
 
 
 def _round_int(value: float | None) -> int | None:
@@ -211,10 +252,17 @@ def derive_mountain(
     anchor: datetime,
     models: Sequence[str],
     storm_counts: Mapping[str, int] | None = None,
+    sky: Iterable[SkyRow] = (),
 ) -> MountainForecast:
     start = anchor.astimezone(UTC)
     hours = [start + timedelta(hours=i) for i in range(WINDOWS["5d"])]
     s = _Series(rows, hours)
+    hour_index = {h: i for i, h in enumerate(hours)}
+    codes: dict[int, list[int]] = defaultdict(list)  # hour -> the used models' codes
+    for code_row in sky:
+        i = hour_index.get(datetime.fromisoformat(code_row.valid_at))
+        if i is not None and code_row.model in models:
+            codes[i].append(code_row.weather_code)
     all_models = [m for m in open_meteo.MODELS if m in s.models()]
     snow = {m: s.get(m, "summit", "snowfall_in") for m in all_models}
     day_models = [m for m in (*open_meteo.MODELS, *open_meteo.FINE_MODELS) if m in s.models()]
@@ -321,6 +369,7 @@ def derive_mountain(
                 freezing_rain_at=list(kinds.freezing_rain_at),
                 by_model=by_model,
                 range=day_range(snow, models, d, snow_in),
+                sky=day_sky(c for h in SKY_HOURS for c in codes.get(a + h, ())),
             )
         )
     return MountainForecast(
@@ -350,6 +399,9 @@ def derive(
     nws_by_mountain: dict[str, list[GridRow]] = defaultdict(list)
     for grid_row in inputs.nws:
         nws_by_mountain[grid_row.mountain].append(grid_row)
+    sky_by_mountain: dict[str, list[SkyRow]] = defaultdict(list)
+    for sky_row in inputs.sky:
+        sky_by_mountain[sky_row.mountain].append(sky_row)
     out = [
         derive_mountain(
             m,
@@ -358,6 +410,7 @@ def derive(
             anchor=anchor,
             models=used,
             storm_counts=counts.get(m.nws.office, {}),
+            sky=sky_by_mountain[m.key],
         )
         for m in mountains
     ]
@@ -468,8 +521,22 @@ def load_inputs(conn: sqlite3.Connection, ingest_run_id: int, as_of: datetime) -
             (ingest_run_id,),
         )
     ]
+    sky = [
+        SkyRow(*r)
+        for r in conn.execute(
+            "SELECT p.mountain, p.model, p.valid_at, p.weather_code"
+            " FROM forecast_precip p JOIN fetch f ON f.id = p.fetch_id"
+            " WHERE f.run_id = ? AND p.elevation = 'summit' AND p.weather_code IS NOT NULL",
+            (ingest_run_id,),
+        )
+    ]
     return Inputs(
-        hourly=hourly, nws=nws, discussions=texts, ingest_run_id=ingest_run_id, pressure=pressure
+        hourly=hourly,
+        nws=nws,
+        discussions=texts,
+        ingest_run_id=ingest_run_id,
+        pressure=pressure,
+        sky=sky,
     )
 
 

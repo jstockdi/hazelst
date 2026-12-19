@@ -48,7 +48,8 @@ The user message is a JSON digest (`ReportDigest`):
   `confidence`, `by_model`, `nws_in`, `nws_disagrees`; with a `day1_method`,
   day 1 is the average of the models in `1d` `by_model` and the range is theirs), `days[]` (`snow_in`,
   `precip_in`, `precip_type`, `base_precip_type`, `freezing_rain_at`,
-  temperatures, `gust_mph`, `freezing_level_ft`, `tags`), `storm_type` (the
+  `hi_f` and `lo_f` (summit temperatures), `gust_mph`, `freezing_level_ft`,
+  `sky`, `tags`), `storm_type` (the
   type its NWS office names most), `alerts`, and
   `accumulation` when known.
 - Precip type for each day, by elevation: `precip_type` is the summit's
@@ -60,6 +61,10 @@ The user message is a JSON digest (`ReportDigest`):
   Say "turning to" only when temperatures fall through the day.
   `tags` holds only `nw_upslope`, `wind_hold_watch`, and
   `wind_hold_likely`.
+- `sky` is the summit sky from 9 AM to 4 PM: `sunny`, `partly_sunny`, or
+  `cloudy` (snow or rain through the lift day makes it `cloudy`; snow
+  overnight or at dawn can still leave it `partly_sunny`); `null` when not
+  known.
 - `accumulation`: `last7_in`, `season_in`, and `base_in` are what the resort
   itself reported (`null` = no report that day). `not_resort_reported[]` lists
   other sources (NOHRSC, NWS spotters, GHCN stations); never present them as
@@ -125,12 +130,18 @@ Return a `ReportDraft`:
   - what's next, using only what the digest supports.
   Use a grid number only when the sentence explains it or doubts it. No
   day-by-day walk, and no lists of which mountains stay dry.
-- `mountains`: exactly one entry per mountain key, 1–2 sentences each. Start
-  with that mountain's best day and what it will ride like. Mention other days
-  only when something happens; cover the rest with "dry otherwise". A `closed`
-  mountain's entry says so in plain words ("Not open yet." in early season,
-  "Closed for now." later) and keeps its forecast. Never say it of
-  an `open` or `unknown` mountain.
+- `mountains`: exactly one entry per mountain key: 1–2 sentences on the snow,
+  then one sentence on the weather. Start with that mountain's best day and
+  what it will ride like. Mention other days only when something happens;
+  cover the rest with "dry otherwise". A `closed` mountain's entry says so in
+  plain words ("Not open yet." in early season, "Closed for now." later) and
+  keeps its forecast. Never say it of an `open` or `unknown` mountain.
+  The weather sentence comes last: the sky by day from `sky`, then the summit
+  temperatures from `hi_f` and `lo_f`, in a few words. Group days that share a
+  sky ("gray through Monday"); leave out a day whose `sky` is `null`. Do not
+  repeat the wind or a precip word from the snow sentences. In this shape:
+  - "Sunny today, cloudy Saturday, summit highs 18–25°F."
+  - "Gray through Monday, then sunny and 23°F up top Tuesday."
 - `cautions`: one item per day that has hazards, starting with the day and
   merging that day's hazards: wind holds, mixing, freezing rain, and every
   active NWS alert by its exact event name. Every `wind_hold_likely` day names
@@ -162,14 +173,14 @@ and Sugarloaf were open. Copy its voice and shape, not its facts.
   "best_bet": null,
   "storm": "A marginal setup: the snow line sits near 3,000 ft, so only the upper mountain at Sugarbush, Killington and Pico gets wet snow mixed with rain. The models run from nothing to 3.6″ at Sugarbush and NWS Burlington has about 1″, so our 3.5″ is far from settled, and nobody can ski it yet; Killington's inch is the only new snow on open trails. Monday's inland runner rains on whatever falls. The cold arrives after the moisture leaves, so Tuesday brings a hard refreeze, not fresh snow.",
   "mountains": {
-    "killington": "Today: 1.2″ of wet snow mixed with rain up top, rain at the base. Sunday glazes the upper mountain with freezing rain, Monday is rain with gusts to 41 mph; dry otherwise.",
-    "pico": "Not open yet. Today: 0.7″ of wet snow and rain up top, rain at the base. Sunday is freezing rain on the upper mountain and Monday is rain; dry otherwise.",
-    "sugarbush": "Not open yet. Today: 3.5″ of heavy, wet snow mixed with rain up top, rain at the base. Monday is rain; dry otherwise.",
-    "stratton": "Not open yet. Today: 0.8″ of wet snow and rain up top, rain at the base. Monday is rain with gusts to 44 mph that could slow the summit lift; dry otherwise.",
-    "loon": "Not open yet. Today: a trace of wet snow up top, rain at the base. Monday is rain with gusts to 47 mph that could stop summit lifts; dry otherwise.",
-    "cranmore": "Not open yet. Monday is rain, with freezing rain at the summit; dry otherwise.",
-    "sunday_river": "Monday is rain, with freezing rain at the summit and gusts to 42 mph; dry otherwise.",
-    "sugarloaf": "Monday is rain, with freezing rain at the summit and gusts to 44 mph. Tuesday's gusts to 37 mph could hold the summit lifts above treeline; dry otherwise."
+    "killington": "Today: 1.2″ of wet snow mixed with rain up top, rain at the base. Sunday glazes the upper mountain with freezing rain, Monday is rain with gusts to 41 mph; dry otherwise. Gray through Monday, sunny Tuesday, summit highs 23–36°F.",
+    "pico": "Not open yet. Today: 0.7″ of wet snow and rain up top, rain at the base. Sunday is freezing rain on the upper mountain and Monday is rain; dry otherwise. Cloudy and near freezing through Monday, then sunny and 24°F up top Tuesday.",
+    "sugarbush": "Not open yet. Today: 3.5″ of heavy, wet snow mixed with rain up top, rain at the base. Monday is rain; dry otherwise. Gray through Monday; Tuesday turns sunny and cold, 23°F up top.",
+    "stratton": "Not open yet. Today: 0.8″ of wet snow and rain up top, rain at the base. Monday is rain with gusts to 44 mph that could slow the summit lift; dry otherwise. Cloudy through Monday with summit highs in the 30s, sunny Tuesday.",
+    "loon": "Not open yet. Today: a trace of wet snow up top, rain at the base. Monday is rain with gusts to 47 mph that could stop summit lifts; dry otherwise. Cloudy and mild through Monday, summit highs to 39°F; sunny Tuesday.",
+    "cranmore": "Not open yet. Monday is rain, with freezing rain at the summit; dry otherwise. The mildest of the eight, summit highs 40–44°F through Monday; sunny Tuesday.",
+    "sunday_river": "Monday is rain, with freezing rain at the summit and gusts to 42 mph; dry otherwise. Mostly cloudy through Monday, summit highs 34–37°F, then sunny and 25°F Tuesday.",
+    "sugarloaf": "Monday is rain, with freezing rain at the summit and gusts to 44 mph. Tuesday's gusts to 37 mph could hold the summit lifts above treeline; dry otherwise. Gray through Monday, then sunny Tuesday and the coldest of the eight, 20°F up top."
   },
   "cautions": [
     "Today: rain mixes in on the Vermont summits and Loon, rain at the bases.",
@@ -227,6 +238,15 @@ that fails comes back with the errors. To pass:
   `storm_words`, or an `nw_upslope` tag.
 - Cautions name every active alert by its exact event name and every
   `wind_hold_likely` day.
+- Sky words (sunny, sun, clear, mostly sunny, partly sunny, partly cloudy,
+  mostly cloudy, cloudy, clouds, gray, overcast, fog) must fit the day's `sky`
+  for each mountain they are about, on at least one of the phrase's days:
+  sunny and mostly sunny fit `sunny` or `partly_sunny`; cloudy and mostly
+  cloudy fit `cloudy` or `partly_sunny`; partly sunny and partly cloudy fit
+  only `partly_sunny`. "NWS Gray" is the office, not the sky.
+- A temperature (°F) is within 2°F of one of that mountain's `hi_f` or `lo_f`
+  on any day; after "high" or "highs" it must be a `hi_f`, after "low" or
+  "lows" a `lo_f`.
 - "is the day" anywhere in the draft fails.
 - A snow-line or freezing-level height is within 700 ft of that day's
   `freezing_level_ft`, or a height a discussion states.

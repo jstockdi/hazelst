@@ -74,7 +74,7 @@ CREATE TABLE forecast_hourly (
   wd10 REAL,                                -- migration 0012 (J53): 10 m wind direction, degrees from; global models and the finer models' call; NULL before J53
   PRIMARY KEY (fetch_id, mountain, model, elevation, valid_at)
 );
-CREATE TABLE forecast_precip (               -- migration 0008 (J40): precipitation-type fields, collected at every ingest; no reader yet (decisions row 37)
+CREATE TABLE forecast_precip (               -- migration 0008 (J40): precipitation-type fields, collected at every ingest; derive reads only the summit weather_code, for each day's sky
   fetch_id INT REFERENCES fetch, mountain TEXT REFERENCES mountain,
   model TEXT, elevation TEXT,               -- as forecast_hourly; fetch.source 'open_meteo_precip'
   valid_at TEXT, lead_h INT,                -- the model run is valid_at - lead_h
