@@ -1279,11 +1279,20 @@ WARMER = re.compile(
 )
 
 
+# Rain and ice in the outlook need a day with at least this share of members bringing it.
+OUTLOOK_RISK = 0.1
+OUTLOOK_WET = {
+    "rain": re.compile(r"\brain(?:y|s)?\b", re.I),
+    "ice": re.compile(r"\b(?:ice|icy|icing|freezing rain|sleet)\b", re.I),
+}
+
+
 def check_outlook(draft: ReportDraft, digest: ReportDigest) -> list[CheckError]:
     """ "Looking ahead" (J55): written only from the digest's `outlook`, pattern only.
 
     No snow amounts, no mountain names or groups, temperature words that match CPC's
-    category, and a storm type only when the pattern favors it or the digest names it.
+    category, a storm type only when the pattern favors it or the digest names it, and
+    rain or ice only when a day's ensemble share of it reaches `OUTLOOK_RISK`.
     """
     text = draft.outlook.strip()
     outlook = digest.outlook
@@ -1332,6 +1341,22 @@ def check_outlook(draft: ReportDraft, digest: ReportDigest) -> list[CheckError]:
                     f" supports {name}",
                 )
             )
+    if any(d.rain is not None for d in outlook.days):
+        shares = {
+            "rain": max(d.rain or 0 for d in outlook.days),
+            "ice": max(d.ice or 0 for d in outlook.days),
+        }
+        plain = OUTLOOK_WET["ice"].sub("", text)  # "freezing rain" is ice, not rain
+        for kind, pattern in OUTLOOK_WET.items():
+            match = pattern.search(plain if kind == "rain" else text)
+            if match and shares[kind] < OUTLOOK_RISK:
+                errors.append(
+                    CheckError(
+                        "outlook",
+                        f"outlook says {match.group(0)!r}, but no day's {kind} share reaches"
+                        f" {OUTLOOK_RISK}",
+                    )
+                )
     if match := IS_THE_DAY.search(text):
         errors.append(
             CheckError("voice", f'outlook says {match.group(0)!r}; never write "X is the day"')

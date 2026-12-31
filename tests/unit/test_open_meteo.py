@@ -167,6 +167,7 @@ def test_ingest_forecast_fills_forecast_hourly(
         "open_meteo_precip": 6,
         "open_meteo_track": 1,
         "open_meteo_ensemble": 1,  # J55: the recorded day has none; it 404s too
+        "open_meteo_flow": 1,
     }
     assert summary["open_meteo"]["fine_forecast_hourly"] == 0
     assert summary["open_meteo"]["fine_errors"] == ["summit: HTTP 404", "base: HTTP 404"]

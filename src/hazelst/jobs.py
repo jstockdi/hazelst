@@ -44,6 +44,7 @@ from hazelst.agents import conditions_extract, knowledge_propose
 from hazelst.agents.client import AgentCallFailed, AgentClient, AgentUnavailable
 from hazelst.agents.schemas import ReportDraft
 from hazelst.models import Narrative, ReportPayload
+from hazelst.render import outlook as outlook_page
 from hazelst.render import page
 from hazelst.render.payload import build_payload
 from hazelst.sources import (
@@ -370,7 +371,7 @@ def collect_track_pressure(ctx: JobContext) -> None:
 
 
 def collect_outlook(ctx: JobContext) -> None:
-    """The outlook's inputs (J55): CPC 8-14, teleconnections, ensemble snow.
+    """The outlook's inputs (J55): CPC 8-14, teleconnections, ensemble days, the flow.
 
     Once a day: a source already fetched today is skipped. Collection only, as
     `collect_precip_fields`: a failure is logged and recorded in `fetch` and never fails
@@ -381,6 +382,7 @@ def collect_outlook(ctx: JobContext) -> None:
         outlook_src.CPC_SOURCE: lambda: _collect_cpc(ctx),
         outlook_src.INDEX_SOURCE: lambda: _collect_indices(ctx),
         outlook_src.ENSEMBLE_SOURCE: lambda: _collect_ensemble(ctx),
+        outlook_src.FLOW_SOURCE: lambda: _collect_flow(ctx),
     }
     for source, step in steps.items():
         started = time.monotonic()
@@ -438,6 +440,14 @@ def _collect_ensemble(ctx: JobContext) -> int:
     kept = outlook_src.normalize_ensemble(f)
     with db.transaction(ctx.conn):
         return outlook_src.store_ensemble(ctx.conn, fetch_id, kept)
+
+
+def _collect_flow(ctx: JobContext) -> int:
+    f = outlook_src.fetch_flow(ctx.client)
+    fetch_id = _stored(ctx, f)
+    kept = outlook_src.normalize_flow(f)
+    with db.transaction(ctx.conn):
+        return outlook_src.store_flow(ctx.conn, fetch_id, kept)
 
 
 # --- ingest-obs -------------------------------------------------------------------------
@@ -913,9 +923,11 @@ def build_report(ctx: JobContext, kind: str) -> None:
         open_states=open_states,
         hourly=hours,
         outlook=outlook.load(ctx.conn, ctx.for_date, now),
+        flow=outlook.flow(ctx.conn, ctx.for_date, now),
     )
     try:
         page.snow_timeline(payload)  # the page must render before a narrative is paid for
+        outlook_page.view(payload)
     except page.UnknownModelError as exc:
         raise JobError(f"the page does not render: {exc}") from exc
     written = write_narrative(ctx, payload, kind)

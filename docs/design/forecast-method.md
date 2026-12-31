@@ -390,6 +390,21 @@ Outlook). It covers days 5–14 (the report day is day 1; the grid shows days
   31; ECMWF ENS 0.25°, 51) with 3″ or more at any mountain's summit, each
   model counted once (the mean of the two shares). A day at 0.3 or more is a
   `storm_day`. Starting point; tune it with the scores.
+- **What a member brings**: each 3-hour step's liquid at a summit is typed by
+  the precip rules' temperatures (below): rain above 33 °F, ice at or below it
+  with 850 hPa above 32 °F, else snow at 10″ per inch of liquid (resorts report
+  9–15). By the mountain with the most of each, a member's day is 3″ or more of
+  snow, a lighter snow (1″ up to 3″), rain (0.1″ or more), or ice (0.05″ or
+  more): the first that fits, so a member counts once. Before this rule the
+  storm signal used the API's `snowfall`, which counts much cold precipitation
+  as rain and ran low (2026-12-31, for 01-08: 0.12, now 0.24).
+- **Summit highs**: the 10th, 50th, and 90th percentile of the members' mean
+  high over the eight summits, members pooled.
+- **Flow** (`outlook.flow`, for the page's maps only; the digest leaves it out):
+  the ensemble-mean 500 hPa height and sea-level pressure at 18Z. The jet is the
+  5,460 m line, closed around its mild side (`contour.py`); lows are local
+  pressure minima at or below 1006 hPa and highs maxima at or above 1026 hPa;
+  the wind over Vermont follows the height lines.
 - **Scoring (later)**: the payload keeps `storm_days` and `temp` so a later
   job can score them against the resorts' reports and observed temperatures.
 

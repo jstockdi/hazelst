@@ -45,6 +45,7 @@ week's weather. The full sample run is in [the sample run](../experiments/2026-1
 - Looking ahead (J55): 1–2 sentences after the cautions on days 5–14, from the
   digest's `outlook` only (forecast-method.md, Outlook): the pattern and the
   storm type it favors, any storm signal by date, and CPC's temperature lean.
+  Which of snow, rain, or ice is likelier comes from the days' ensemble shares.
   No amounts and no mountain names; empty when the digest has no outlook.
 - Name a storm type only if a storm's or a mountain's `storm_type` or a
   discussion names it, at most one per storm (J54; forecast-method.md, Storm

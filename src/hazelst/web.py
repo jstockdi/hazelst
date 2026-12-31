@@ -294,6 +294,9 @@ def create_app(
             "/archive", lambda conn: (200, "text/html", page.render_archive(archive_entries(conn)))
         )
 
+    async def patterns(request: Request) -> Response:
+        return HTMLResponse(page.render_patterns())
+
     async def report_json(request: Request) -> Response:
         day = request.path_params["day"]
         if not DATE.match(day):
@@ -312,6 +315,7 @@ def create_app(
             Route("/", today, methods=["GET"]),
             Route("/d/{day}", by_date, methods=["GET"]),
             Route("/archive", archive, methods=["GET"]),
+            Route("/patterns", patterns, methods=["GET"]),
             Route("/api/report/{day}.json", report_json, methods=["GET"]),
             Route("/health", health, methods=["GET"]),
             Route("/metrics", metrics, methods=["GET"]),

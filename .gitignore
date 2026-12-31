@@ -11,3 +11,4 @@ __pycache__/
 !*.enc.env
 .DS_Store
 *.db.lock
+node_modules/

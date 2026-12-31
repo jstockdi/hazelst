@@ -1,4 +1,5 @@
 import json
+import re
 import sqlite3
 from datetime import date
 from pathlib import Path
@@ -103,6 +104,16 @@ def test_archive_lists_dates_newest_first(db_path: Path) -> None:
     html = client(db_path).get("/archive").text
     assert html.index('href="/d/2026-11-26"') < html.index('href="/d/2026-11-25"')
     assert "Ski the cold, quiet Thanksgiving morning" in html
+
+
+def test_patterns_page(db_path: Path) -> None:
+    html = client(db_path).get("/patterns").text
+    assert html.count('<div class="sr">') == 10  # the storm types
+    assert 'href="/#ahead"' in html
+    for name in set(re.findall(r'href="#(b-\w+)"', html)):
+        assert f'<symbol id="{name}"' in html
+    for name in set(re.findall(r"url\(#(\w+)\)", html)):
+        assert f'<marker id="{name}"' in html
 
 
 def test_new_version_replaces_cached_page(db_path: Path) -> None:

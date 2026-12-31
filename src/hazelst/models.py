@@ -137,10 +137,16 @@ class Storm(_Model):
 
 
 class OutlookDay(_Model):
-    """One outlook day: the share of ensemble members with 3″+ at any mountain (0-1)."""
+    """One outlook day: the shares of ensemble members (0-1) by what they bring at any
+    mountain. A member counts once: 3″+ of snow, a lighter snow, rain, or ice. The last
+    four are None on payloads and rows stored before they were kept."""
 
     date: date
-    share: float
+    share: float  # 3″ or more
+    light: float | None = None  # 1″ to under 3″
+    rain: float | None = None
+    ice: float | None = None
+    high: tuple[int, int, int] | None = None  # mean summit high, °F: 10th, 50th, 90th percentile
 
 
 class Outlook(_Model):
@@ -159,6 +165,24 @@ class Outlook(_Model):
     favors: StormType | None = None  # the storm type the pattern favors
     days: list[OutlookDay] = []  # days 5-14
     storm_days: list[date] = []  # days whose share reaches outlook.SIGNAL_SHARE
+
+
+class FlowMark(_Model):
+    """A surface low or high on a day's flow map."""
+
+    kind: Literal["L", "H"]
+    lat: float
+    lon: float
+
+
+class FlowDay(_Model):
+    """One outlook day's expected flow over North America (outlook.flow): the ensemble
+    mean at 18Z. For the page's maps only; the digest leaves it out."""
+
+    date: date
+    mild: list[list[tuple[float, float]]]  # (lon, lat) rings around the jet's mild side
+    marks: list[FlowMark] = []
+    wind_from: int  # degrees: the 500 hPa wind over Vermont
 
 
 class ModelRun(_Model):
@@ -324,6 +348,7 @@ class ReportPayload(_Model):
     storm_words: dict[str, list[str]] = {}
     storms: list[Storm] = []  # J54: each storm's days and type; empty before J54
     outlook: Outlook | None = None  # J55: days 5-14; None before J55 or with no inputs
+    flow: list[FlowDay] = []  # the outlook days' maps; empty before they were kept
     sources_unavailable: list[str] = []
     notes: list[str] = []  # edition notes, e.g. published without ECMWF 06Z (JSON only, J35)
     verification: VerificationSummary | None = None  # the newest verified date before this one

@@ -96,7 +96,8 @@ Return a corrected `ReportDraft`. Fix every listed error using the digest:
   closed mountain's reasons.
 - `storm_type`: describe what happens instead of naming an unsupported type.
 - `outlook`: write it from the digest's `outlook` only, with no amounts and no
-  mountain names; temperature words follow its `temp`; leave it empty when the
+  mountain names; temperature words follow its `temp`; name rain or ice only
+  when a day's share of it is 0.1 or more; leave it empty when the
   digest has no outlook.
 - When fixing the storm, keep it on what the grid cannot show (the setup, the
   doubt, the surface, what's next); do not turn it into a day-by-day walk.
