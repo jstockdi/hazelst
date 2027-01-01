@@ -500,7 +500,8 @@ def test_footer_is_one_line() -> None:
     assert page.edition_label(p) == "Thu 26 Nov 2026 · 2:40 PM"
     html = page.render_report(p, recorded_narrative())
     assert (
-        '<footer>Thu 26 Nov 2026 · 2:40 PM · <a href="/archive">Archive</a> ·'
+        '<footer>Thu 26 Nov 2026 · 2:40 PM · <a href="/patterns">Patterns</a> ·'
+        ' <a href="/archive">Archive</a> ·'
         ' <a href="/api/report/2026-11-26.json">JSON</a></footer>'
     ) in html
     assert html.count("<footer>") == 1 and "Verification" not in html

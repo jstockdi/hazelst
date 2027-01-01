@@ -84,6 +84,54 @@ html.locked,html.locked body{overflow:hidden}
 .hx .g,.hx thead th:last-child{text-align:right}
 .hx .g .dir{display:inline-block;min-width:2.4em;text-align:left;color:var(--mute);font-weight:600;font-size:12px}
 .hx .g.hi{color:#b4232a;font-weight:700}
+/* Weather maps and the outlook: one set of marks on /patterns and under "Looking ahead".
+   Cold and mild sides of the jet, its line, lows and highs, storm track, wind; snow, rain, ice. */
+:root{--jet:#132534;--low:#b4232a;--high:#1a5c88;--wind:#64788a;--cold:#cfe1f0;--mild:#fbe3cd;--snow:#2c7fb8;--rain:#0f6b57;--ice:#6d28d9}
+.map{display:block;width:100%;height:auto;border-radius:10px;margin:0 0 10px;overflow:hidden}
+.map text{font-weight:700;paint-order:stroke;stroke:#fff;stroke-width:3px;stroke-linejoin:round;fill:var(--ink)}
+.map .lab,.cold-t,.mild-t,.jet-t,.low-t{font-size:13px}
+.map .cold-t{fill:var(--accent)}.map .mild-t{fill:#a3501b}.map .low-t,.map .lo{fill:var(--low)}.map .hi{fill:var(--high)}
+.map .lo.mid,.map .hi.mid{font-size:15px}.map .sm{font-size:11px;font-weight:600;stroke:none;fill:#fff}
+.land{fill:#fff;fill-opacity:.5;stroke:#8fa0ae;stroke-width:.7}.st{fill:none;stroke:#8fa0ae;stroke-opacity:.6;stroke-width:.5}
+.cold{fill:var(--cold)}.mild{fill:var(--mild)}.sea{fill:#e6edf3}
+.jet{fill:none;stroke:var(--jet);stroke-width:4.5;stroke-linecap:round}.jet.thin{stroke-width:2.4;stroke-linejoin:round}
+.track{fill:none;stroke:var(--low);stroke-width:2.6;stroke-dasharray:6 4}
+.wind{fill:none;stroke:var(--wind);stroke-width:2.8}
+.dot{fill:var(--ink);stroke:#fff;stroke-width:1.6}
+.vt{fill:none;stroke:var(--ink);stroke-width:1.7;stroke-linejoin:round}
+.iso{fill:none;stroke:var(--mute);stroke-width:.9}
+.map .snow{fill:var(--snow);fill-opacity:.42}.map .snow.lite{fill-opacity:.22}.map .rain{fill:var(--rain);fill-opacity:.42}.map .ice{fill:var(--ice);fill-opacity:.36}
+.hill{fill:#5b7486}.flk{stroke:var(--snow);stroke-width:1.5;stroke-linecap:round;fill:none}
+.ic path,.ic circle{fill:none}
+.wts{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:4px 0 14px}
+.wt{text-align:center;font-size:13px;line-height:1.3}.wt svg{width:48px;display:block;margin:0 auto 4px}.wt b{display:block}.wt span{color:var(--mute)}
+.ring{fill:var(--tint);stroke:var(--line)}
+.low-t{color:var(--low)}.high-t{color:var(--high)}.snow-t{color:var(--snow);fill:var(--snow)}.rain-t{color:var(--rain);fill:var(--rain)}.ice-t{color:var(--ice);fill:var(--ice)}.dry-t{color:var(--mute)}
+.mx{display:grid;grid-template-columns:62px 1fr 1fr;gap:6px;margin:4px 0 14px;font-size:13px;line-height:1.3}
+.mh,.mv{font-weight:700;color:var(--mute);text-align:center}.mv{text-align:left;align-self:center}
+.mc{background:var(--tint);border-radius:10px;padding:10px}.mc b{display:block;font-size:15px;line-height:1.25;margin:4px 0 2px}.mc.best{background:#d5e8f5}
+.ic{width:20px;height:20px;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;vertical-align:-5px}
+.sr{display:grid;grid-template-columns:150px 1fr;gap:12px;padding:14px 0 4px;border-top:1px solid var(--line);align-items:start}
+.sr h3{margin:0 0 3px}.sr p{font-size:14px;line-height:1.4;margin:0 0 10px}.sr .map{margin:0 0 10px}
+@media (min-width:560px){.sr{grid-template-columns:230px 1fr;gap:18px}.patterns .card{padding:20px 20px 8px}}
+.ggs{display:grid;grid-template-columns:1fr 1fr;gap:14px}.gg b{display:block;font-variant-numeric:tabular-nums}.gg svg{display:block;width:100%}.gg span{font-size:13px;color:var(--mute);display:block;line-height:1.3}
+.gl{stroke:var(--line);stroke-width:4;stroke-linecap:round}.gm{stroke:var(--faint);stroke-width:4}.gd{fill:var(--accent)}
+.chart{display:block;width:100%;max-width:30rem;height:auto;margin:0 0 6px;font-variant-numeric:tabular-nums}
+.chart .n{font-size:11px;font-weight:600;fill:var(--ink)}.dw{font-size:11px;font-weight:700;fill:var(--ink)}.dn{font-size:11px;fill:var(--mute)}.ax{font-size:13px;font-weight:700;fill:var(--ink)}
+.b1{fill:#7fb3d8}.b3{fill:#1d5f91}.br{fill:var(--rain)}.bi{fill:#8b5cf0}.mid{text-anchor:middle}.end{text-anchor:end}
+.tb1{fill:#dce9f4}.tl{fill:none;stroke:var(--accent);stroke-width:2}.td{fill:var(--accent)}.frz{stroke:var(--faint);stroke-dasharray:3 3}
+.days{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 10px}
+.day{margin:0}.day figcaption b{white-space:nowrap}.day figcaption{display:flex;justify-content:space-between;align-items:center;font-size:13px;margin-bottom:4px;gap:4px}.day figcaption span{white-space:nowrap}.day .ic{width:16px;height:16px;vertical-align:-3px;margin:0 2px 0 5px}
+.day .map{margin:0 0 3px;border-radius:8px}.day small{font-size:13px;color:var(--mute)}.arr{width:14px;height:14px;vertical-align:-2px;margin-right:4px;fill:none;stroke:var(--mute);stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+@media (min-width:560px){.days{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (min-width:560px){.pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px}}
+.more{display:inline-block;padding:10px 0 2px;color:var(--accent);font-weight:600;text-decoration:none}
+.patterns .card{padding:16px 14px 6px;margin-bottom:12px}
+.patterns h2{font:600 19px/1.25 Fraunces,Georgia,serif;margin:0 0 8px}
+.patterns h3,.ahead h3{font-size:15px;font-weight:700;margin:16px 0 6px}
+.patterns .sr h3{margin:0 0 3px}
+.patterns p{margin:0 0 12px}.patterns .sr p{margin:0 0 10px}
+.report .note{font-size:13px;color:var(--mute);margin:12px 0 0}
 footer{font-size:12px;color:var(--mute);text-align:center;padding:16px 0 0}
 footer a{color:var(--accent);text-decoration:none}
 /* Archive */

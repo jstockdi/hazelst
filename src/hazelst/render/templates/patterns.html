@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% import "outlook.html" as o %}
+{% block title %}Hazel St Forecast · Weather patterns{% endblock %}
+{% block body %}
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+{% for id, color in [("aj", "jet"), ("at", "low"), ("aw", "wind")] %}
+<marker id="{{ id }}" viewBox="0 0 10 10" refX="4" refY="5" markerWidth="{{ 3.4 if id == 'aj' else 4.4 }}" markerHeight="{{ 3.4 if id == 'aj' else 4.4 }}" orient="auto"><path d="M0 0L10 5L0 10z" fill="var(--{{ color }})"/></marker>
+{% endfor %}
+</defs></svg>
+{% include "maps/base-na.svg" %}
+{% include "maps/base-atl.svg" %}
+{% include "maps/base-ne.svg" %}
+<header><div class="brand">Hazel St</div><h1>How weather patterns bring Vermont its snow</h1><a class="more" href="/#ahead">See the next two weeks</a></header>
+<main class="patterns">
+  <section class="card">
+    <h2>The jet stream</h2>
+    <p>Weather crosses North America from west to east along the jet stream, a river of fast wind a few miles up. Cold air sits north of it and mild air south. Storms ride along it.</p>
+{% include "maps/jet-stream.svg" %}
+    <p>The jet bends. Where it bulges north, that is a <b>ridge</b>: mild and mostly dry. Where it dips south, that is a <b>trough</b>: cold and unsettled. The bends decide which way our wind blows.</p>
+    <div class="wts"><div class="wt"><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22" class="ring"/><g transform="rotate(315 24 24)"><path class="wind" d="M24 9V33" marker-end="url(#aw)"/></g></svg><b>Northwest</b><span>Cold, with light snow</span></div><div class="wt"><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22" class="ring"/><g transform="rotate(225 24 24)"><path class="wind" d="M24 9V33" marker-end="url(#aw)"/></g></svg><b>Southwest</b><span>Mild, with rain or a mix</span></div><div class="wt"><svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="22" class="ring"/><g transform="rotate(45 24 24)"><path class="wind" d="M24 9V33" marker-end="url(#aw)"/></g></svg><b>Northeast</b><span>Ocean moisture, big snow</span></div></div>
+    <p>Near the ground, air spins counterclockwise into a low (<b class="low-t">L</b>), which brings the storm, and clockwise out of a high (<b class="high-t">H</b>), which brings quiet weather.</p>
+  </section>
+  <section class="card">
+    <h2>PNA: the bend over North America</h2>
+    <p>The Pacific–North American pattern says where the ridge and the trough sit.</p>
+    <div class="pair">
+      <div><h3>Positive PNA</h3>
+{% include "maps/pna-positive.svg" %}
+      <p>Ridge in the West, trough in the East. Vermont is on the cold side with northwest wind. Expect clippers and upslope snow: frequent, light and dry.</p></div>
+      <div><h3>Negative PNA</h3>
+{% include "maps/pna-negative.svg" %}
+      <p>Trough in the West, ridge in the East. Storms pass west of us and pull mild air north. Expect rain or a mix, then a refreeze.</p></div>
+    </div>
+  </section>
+  <section class="card">
+    <h2>NAO: the traffic over the Atlantic</h2>
+    <p>The North Atlantic Oscillation says how easily storms can leave the East Coast.</p>
+    <div class="pair">
+      <div><h3>Negative NAO</h3>
+{% include "maps/nao-negative.svg" %}
+      <p>High pressure near Greenland blocks the way out. Storms slow down and turn up the coast. This is the pattern behind many of the biggest nor’easters.</p></div>
+      <div><h3>Positive NAO</h3>
+{% include "maps/nao-positive.svg" %}
+      <p>The way is clear, so the jet runs fast and straight. Storms race through and cold air does not stay long.</p></div>
+    </div>
+  </section>
+  <section class="card">
+    <h2>Put them together</h2>
+    <div class="mx">
+      <div></div><div class="mh">Negative NAO</div><div class="mh">Positive NAO</div>
+      <div class="mv">Positive PNA</div>
+      <div class="mc best">{{ o.icon("snow") }}<b>Cold and stormy</b><span>The best setup for big snow</span></div>
+      <div class="mc">{{ o.icon("snow") }}<b>Cold and quick</b><span>Clippers and upslope</span></div>
+      <div class="mv">Negative PNA</div>
+      <div class="mc">{{ o.icon("snow") }}{{ o.icon("ice") }}{{ o.icon("rain") }}<b>Snow against rain</b><span>Overrunning, ice, or a new coastal low</span></div>
+      <div class="mc">{{ o.icon("rain") }}<b>Mild and wet</b><span>Cutters and thaws</span></div>
+    </div>
+    <p><b>Arctic Oscillation (AO).</b> When it is negative, Arctic air spills south more easily. That means colder, not always snowier.</p>
+    <p><b>El Niño and La Niña.</b> These tilt a whole season, not a week. La Niña often sends storms farther north, which can help northern Vermont. The tilt is small.</p>
+    <p>A pattern only shifts the odds. It never promises a storm.</p>
+  </section>
+  <section class="card">
+    <h2>Storm types</h2>
+    <p>The pattern sets the stage. The track of each storm decides what falls: <b class="snow-t">snow</b> on its cold side, <b class="rain-t">rain</b> on its warm side, and <b class="ice-t">ice</b> in between.</p>
+    <div class="sr">
+{% include "maps/clipper.svg" %}
+      <div><h3>Clipper</h3><p>A small, fast low from western Canada. It carries little moisture, so totals are small, but the snow is light and dry. The northern Greens do best, often with upslope behind it.</p></div>
+    </div>
+    <div class="sr">
+{% include "maps/noreaster.svg" %}
+      <div><h3>Nor’easter</h3><p>A low that climbs the coast, pulling Atlantic moisture into cold air on a northeast wind. The biggest snows come from these. Maine and New Hampshire are favored; a southern track favors Stratton.</p></div>
+    </div>
+    <div class="sr">
+{% include "maps/redeveloping-low.svg" %}
+      <div><h3>Redeveloping low</h3><p>One low fades near the Ohio Valley while a new one forms on the coast. It starts slowly, then the heaviest snow falls late and to the east. A dry gap between the two can cut Vermont’s totals.</p></div>
+    </div>
+    <div class="sr">
+{% include "maps/st-lawrence-low.svg" %}
+      <div><h3>St. Lawrence low, or cutter</h3><p>The low passes to our northwest, which puts Vermont on its warm side: rain or a mix up to the summits. As it leaves, the wind turns northwest and upslope snow can follow.</p></div>
+    </div>
+    <div class="sr">
+{% include "maps/inland-runner.svg" %}
+      <div><h3>Inland runner</h3><p>The low runs straight up through the interior. Warm air floods in ahead of it and rain reaches everyone. The summits may hold snow or ice longer than the bases.</p></div>
+    </div>
+    <div class="sr">
+{% include "maps/overrunning.svg" %}
+      <div><h3>Overrunning</h3><p>Warm air slides up over cold air ahead of a warm front. Steady, light to moderate snow spreads across the whole region, southern mountains first. It can end as ice where the warm air wins.</p></div>
+    </div>
+    <div class="sr">
+{% include "maps/ice-storm.svg" %}
+      <div><h3>Ice storm</h3><p>Cold air is trapped in the valleys while warmer air rides overhead. Rain falls through and freezes on contact, glazing trails, lifts and roads.</p></div>
+    </div>
+    <div class="sr">
+{% include "maps/lake-effect.svg" %}
+      <div><h3>Lake effect</h3><p>Cold wind crosses the open Great Lakes, picks up moisture and drops it in narrow bands. One place gets buried while the next town gets little. On a west wind, bands off Lake Ontario can reach Stratton.</p></div>
+    </div>
+    <div class="sr">
+{% include "maps/upslope.svg" %}
+      <div><h3>Upslope snow</h3><p>After a front passes, northwest wind pushes moist air up the west side of the Green Mountains, where it cools and snows. Sugarbush loads first, then Killington and Pico, often past what the models show.</p></div>
+    </div>
+    <div class="sr">
+{% include "maps/bomb-cyclone.svg" %}
+      <div><h3>Bomb cyclone</h3><p>Not a track but a speed: any low whose pressure drops about 24 millibars in 24 hours. A nor’easter can be one too. Expect strong wind and lift holds; the snow still depends on the track.</p></div>
+    </div>
+  </section>
+  <footer><a href="/">Today’s forecast</a> · <a href="/archive">Archive</a></footer>
+</main>
+{% endblock %}

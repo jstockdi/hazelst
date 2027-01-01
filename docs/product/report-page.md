@@ -11,8 +11,8 @@ today; `/archive` lists days newest first.
 | 0 | **Header** | Small "HAZEL ST" wordmark (accent); the headline in Fraunces 22px; no date or issue line | Front matter |
 | 1 | **Snow grid** | One white card, no heading. Columns: name │ the **3 days before the report date**, resort-reported only (decisions row 24) │ a **now rule** │ **4 forecast days** from 6 AM on the report date, on a tinted background. One shared date header; one 44 px row per mountain; rows sort by forecast snow over the 4 days, ties in roster order. Cells below | `accumulation.days` (past), `forecast.days` (future) |
 | 2 | **Model drawer** | Tap a mountain name (a button with a chevron) to open a full-width row under it; closed by default, one tap per drawer, no hover. Rows: **Hazel St** (bold, the headline values), GFS, ECMWF, GEM, then each finer model with a value on a shown day, then **NWS** (the 1-day value under day 1; the 3-day value across days 2–3 as "3″ to Sun"). The drawer uses CSS subgrid, so each value sits under its day column and there is no second date header; the model name spans the name and past columns. Nothing under the NWS row (J36 removed the method line). Day 1's values are resort-fitted where the six-model average sets day 1, the ones it averages (J45) | `forecast.days[].by_model`, `windows.1d/3d.nws_in` |
-| 3 | **The report** | A second card after the grid: best bet (mountain + day + why, or "No best bet today") → The storm → Mountain by mountain → Cautions → Looking ahead (J55: 1–2 sentences on days 5–14, pattern only; absent when the report has no outlook), with only those section names as headings. Each "Mountain by mountain" paragraph ends with the mountain's sheet buttons (J53, below) | Narrative markdown in `report` |
-| 4 | **Footer** | One centered line: "Fri 27 Nov 2026 · 2:40 PM · Archive · JSON" (the issue time only when the report has no edition) | `date`, `edition` |
+| 3 | **The report** | A second card after the grid: best bet (mountain + day + why, or "No best bet today") → The storm → Mountain by mountain → Cautions → Looking ahead (J55: 1–2 sentences on days 5–14, pattern only; absent when the report has no outlook; then its charts and maps, below), with only those section names as headings. Each "Mountain by mountain" paragraph ends with the mountain's sheet buttons (J53, below) | Narrative markdown in `report` |
+| 4 | **Footer** | One centered line: "Fri 27 Nov 2026 · 2:40 PM · Patterns · Archive · JSON" (the issue time only when the report has no edition) | `date`, `edition` |
 
 There is no forecast table and no method note; windows, ranges, NWS,
 sources, and verification stay in the JSON.
@@ -108,6 +108,33 @@ returns to the button.
   - The numbers are computed when the report is built and stored in the
     payload (forecast-method.md, "Hour by hour"); the snow adds up to each
     grid cell's amount.
+
+## Looking ahead: charts and maps
+
+Under the outlook's sentences, always open, in this order (`render/outlook.py`,
+`templates/outlook.html`):
+
+1. **PNA and NAO gauges**, −2 to +2, the neutral zone (under 0.5) shaded, each
+   with what it means in a few words.
+2. **Chance of snow, rain or ice**: per day (days 5–14), snow of 1″ or more
+   above the day names with 3″ or more darker, rain and ice below them, the
+   percentages printed. One fixed scale, so quiet weeks look quiet.
+3. **Summit highs**: the median per day with the middle 80% shaded and 32° dashed.
+4. **The flow each day**: a small map per day, two across on a phone: cold side
+   blue, mild side orange, the jet line between them, L and H, Vermont's dot;
+   the two likeliest kinds of weather at 5% or more, else "Dry"; and the wind
+   direction over Vermont.
+
+A payload stored before the shares were kept shows the sentences only; a day
+with no flow has no map.
+
+## Patterns page
+
+`/patterns` explains what the maps show, simplest first: the jet stream, the
+PNA, the NAO, the two together, then ten storm types. It is the same every day.
+It uses the marks of the outlook's maps, defined once in `page.css`. The maps in
+`templates/maps/` are drawn by `scripts/pattern_maps/build.mjs`; the text is in
+`templates/patterns.html`.
 
 ## Every page has the written report
 

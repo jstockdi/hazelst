@@ -153,13 +153,18 @@ past seasons (the test fixtures in `tests/fixtures/storms`).
 Collected by `ingest-forecast` once a day: a source with a successful fetch on
 the local date is skipped (`jobs.collect_outlook`). Collection only: a failure
 is recorded in `fetch` and never fails the ingest; the outlook then leaves
-that input out. Read by `outlook.load` only.
+that input out. Read by `outlook.load` and `outlook.flow` only.
 
 | Input | Request | Kept |
 |-------|---------|------|
 | CPC 8–14 day outlook (`cpc_outlook`) | NOAA's map service `.../outlooks/cpc_8_14_day_outlk/MapServer/{0,1}/query`, layer 0 temperature and 1 precipitation, `geometry=<lon>,<lat>`, `esriGeometryPoint`, `inSR=4326`, `outFields=fcst_date,start_date,end_date,prob,cat`, `returnGeometry=false`, `f=json`: one request per mountain and layer (16). Updated daily at 3 PM ET | category (`Above` / `Below` / `Normal` / `EC` → `above` / `below` / `near` / `ec`) and probability (%), issue and valid dates (epoch ms, UTC dates) |
 | Teleconnections (`cpc_teleconnection`) | `https://ftp.cpc.ncep.noaa.gov/cwlinks/norm.daily.{ao.gefs.z1000,nao.gefs.z500,pna.gefs.z500}.120days.csv`: `lead,member,time,<idx>_index,valid_time`, 120 days of inits × 16 leads × 31 members (~2.7 MB each, ~0.9 MB gzipped). The newest init is a day before the fetch | the newest init's members' mean per valid date (16 rows per index) |
-| Ensemble snow (`open_meteo_ensemble`) | `https://ensemble-api.open-meteo.com/v1/ensemble`, every mountain's summit in one call, `daily=snowfall_sum`, `models=gfs05,ecmwf_ifs025`, `forecast_days=15`, `timezone=America/New_York`, `precipitation_unit=inch`. GEFS 0.25° (`gfs025`) stops at day 10, so the 0.5° GEFS (35 days) is used; ECMWF ENS covers 15 days. Variables are `snowfall_sum_<suffix>` (control) and `snowfall_sum_memberNN_<suffix>` with suffixes `ncep_gefs05` (31 members) and `ecmwf_ifs025_ensemble` (51) | per model and day: members with a value and members with 3″ or more at any mountain |
+| Ensemble days (`open_meteo_ensemble`) | `https://ensemble-api.open-meteo.com/v1/ensemble`, every mountain's summit in one call, `hourly=precipitation,temperature_2m,temperature_850hPa` at `temporal_resolution=hourly_3` (each value is the sum of the 3 hours before its time, so midnight's belongs to the day before; totals within 0.5% of hourly), `daily=temperature_2m_max`, `models=gfs05,ecmwf_ifs025`, `forecast_days=15`, `timezone=America/New_York`, inches and °F. GEFS 0.25° (`gfs025`) stops at day 10, so the 0.5° GEFS (35 days) is used; ECMWF ENS covers 15 days. Variables are `<name>_<suffix>` (control) and `<name>_memberNN_<suffix>` with suffixes `ncep_gefs05` (31 members) and `ecmwf_ifs025_ensemble` (51) | per model and day: members with a value, and how many bring 3″ or more of snow at any mountain, a lighter snow, rain, or ice (forecast-method.md, Outlook); each member's mean summit high |
+| Flow (`open_meteo_flow`) | the same endpoint, `hourly=geopotential_height_500hPa,pressure_msl` at `temporal_resolution=hourly_6`, `models=ecmwf_ifs025_ensemble_mean,ncep_gefs_ensemble_mean_seamless`, at 180 points: 20–75° N every 5°, 180–40° W every 10°. Call weight about 193 of the 600 a minute; a 5° by 5° grid (360) right after other calls returned HTTP 429 | per day, both fields at 18Z, averaged over the models that cover every point |
+
+The API's own ensemble `rain` and `snowfall` are not used. On 2026-12-31, 45% of
+GEFS `rain` and 81% of ECMWF `rain` over days 1–15 fell at summits at or below
+32 °F, so a snow day could count as rain and a 3″ day as less.
 
 ### Precipitation-type fields (J40, verified live 2026-11-28)
 

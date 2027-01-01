@@ -83,9 +83,11 @@ The user message is a JSON digest (`ReportDigest`):
   `precip` are CPC's 8–14 day categories for most mountains (`above`, `near`,
   `below`, or `ec` for equal chances) with their probability in percent;
   `indices` are the GEFS mean AO, NAO, and PNA over days 8–14; `favors` is the
-  storm type that pattern favors; `days[]` give each day's `share` of ensemble
-  members with 3″ or more at any mountain, and `storm_days` the days where that
-  share is 0.3 or more: a storm signal, not a forecast.
+  storm type that pattern favors; `days[]` give each day's shares of ensemble
+  members by what they bring at any mountain: `share` 3″ or more of snow,
+  `light` a lighter snow, `rain`, and `ice` (freezing rain); `storm_days` are
+  the days whose `share` is 0.3 or more: a storm signal, not a forecast. The
+  page draws these shares and each day's `high` under your sentences.
 - `discussions[]`: NWS forecaster discussions with the `storm_words` found in
   each. Use them for timing, what comes next, and disagreement.
 
@@ -151,7 +153,12 @@ Return a `ReportDraft`:
 - `outlook`: "Looking ahead", 1–2 sentences on days 5–14 from `outlook`
   only, after the cautions; `""` when `outlook` is `null`. The pattern and
   what it favors, then any storm signal by its date or weekday ("a storm
-  signal around Saturday the 20th"), then the temperature lean. No amounts,
+  signal around Saturday the 20th"), then the temperature lean. With no storm
+  signal, say what the shares show when any day's snow (`share` + `light`),
+  `rain`, or `ice` reaches 0.2: which is likelier and around when ("snow is
+  likelier than rain, best around Wednesday the 13th"). Never call rain or ice
+  likelier than snow, or name either as a risk, unless `days[]` show it. The
+  page prints the percentages: leave them out. No amounts,
   no inch marks, no mountain names or groups: say "the region", "Vermont",
   "Maine". Name the storm type `favors` gives, in plain words ("a pattern
   that favors coastal storms"). Say "colder" or "milder" only when `temp` is
@@ -251,8 +258,9 @@ that fails comes back with the errors. To pass:
 - A snow-line or freezing-level height is within 700 ft of that day's
   `freezing_level_ft`, or a height a discussion states.
 - The outlook has no snow amount, no mountain name or group, temperature words
-  that match `outlook.temp`, and a storm type only when `outlook.favors` or
-  the digest names it. It is required when `outlook` is set and must be empty
+  that match `outlook.temp`, a storm type only when `outlook.favors` or the
+  digest names it, and rain or ice only when a day's share of it is 0.1 or
+  more. It is required when `outlook` is set and must be empty
   when it is `null`.
 
 Follow the rules and regional knowledge below.

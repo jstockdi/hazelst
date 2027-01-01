@@ -23,7 +23,7 @@ the lock writes no `run` row.
 | Layer | Tables | Written by | Mutable? |
 |-------|--------|------------|----------|
 | **Raw** | `run`, `fetch` | every job | append-only |
-| **Normalized** | `forecast_hourly`, `forecast_precip`, `forecast_pressure`, `cpc_outlook`, `teleconnection`, `ensemble_snow`, `model_grid`, `nws_grid`, `discussion`, `alert`, `observation`, `snow_report` | ingest jobs, from `fetch` | append-only; rebuildable from Raw |
+| **Normalized** | `forecast_hourly`, `forecast_precip`, `forecast_pressure`, `cpc_outlook`, `teleconnection`, `ensemble_snow`, `flow_day`, `model_grid`, `nws_grid`, `discussion`, `alert`, `observation`, `snow_report` | ingest jobs, from `fetch` | append-only; rebuildable from Raw |
 | **Derived** | `forecast_window`, `forecast_day`, `verification`, `skill`, `snow_ratio`, `method_gate` | build / verify / learn jobs | recomputed |
 | **Published** | `report`, `agent_call` | build job | append-only (new version per rerun) |
 | **Sent** | `signal_post` | scheduler (J46) | one row per date and kind; status changes only |
@@ -114,8 +114,16 @@ CREATE TABLE ensemble_snow (                -- migration 0014 (J55): ensemble da
   fetch_id INT REFERENCES fetch,            -- fetch.source 'open_meteo_ensemble'
   model TEXT,                               -- gfs05 | ecmwf_ifs025
   valid_date DATE,                          -- local day
-  members INT, members_3in INT,             -- members with a value; with 3" or more at any mountain
+  members INT, members_3in INT,             -- members with a value; with 3" or more of snow at any mountain
+  members_light INT, members_rain INT, members_ice INT, -- migration 0015: a lighter snow (1" up to 3"), else rain, else ice; a member counts once
+  highs TEXT,                               -- migration 0015: JSON, each member's mean summit high (deg F)
   PRIMARY KEY (fetch_id, model, valid_date)
+) WITHOUT ROWID;
+CREATE TABLE flow_day (                     -- migration 0015: the ensemble-mean flow at 18Z on sources.outlook's FLOW_LATS x FLOW_LONS grid; read by outlook.flow
+  fetch_id INT REFERENCES fetch,            -- fetch.source 'open_meteo_flow'
+  valid_date DATE,
+  heights TEXT, pressures TEXT,             -- JSON rows, one per latitude: 500 hPa height (m), sea-level pressure (hPa)
+  PRIMARY KEY (fetch_id, valid_date)
 ) WITHOUT ROWID;
 CREATE TABLE model_grid (                   -- migration 0008 (J40): reference data from `hazelst elevations model-grid`
   model TEXT, mountain TEXT REFERENCES mountain,
@@ -397,8 +405,9 @@ The storm track points (J54) add one 26 KB response per ingest (about 3 KB
 gzipped) and 960 `forecast_pressure` rows. The outlook's inputs (J55) are
 fetched once a day: the three teleconnection files are about 2.6 MB gzipped
 (each 120 days of every member; only the newest init's 16 means per index
-are normalized), the ensemble 12 KB, and CPC 16 small responses. Together
-about 2.7 MB/day, roughly 14% on the 20 MB/day measured below.
+are normalized), the ensemble 280 KB, the flow 80 KB, and CPC 16 small
+responses. Together about 3 MB/day, roughly 15% on the 20 MB/day measured
+below. The day maps add about 20 KB to each `report.payload` (`flow`).
 
 J49 grew `lv-hazelst` online to 40 GB on 2026-12-01 (40.3 GB usable by the
 container). Measured on frank that day: the database was 1.09 GB and grew about

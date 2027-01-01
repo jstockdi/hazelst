@@ -1,0 +1,6 @@
+<svg class="map ne" viewBox="0 0 160 128" role="img" aria-label="Northwest wind lifts over the Green Mountains and drops snow on the west side"><rect width="160" height="128" class="sea"/>
+<path class="hill" d="M0 112C30 110 44 104 58 88S80 52 88 50S104 72 116 92S146 110 160 110V128H0Z"/>
+<path class="snow" d="M30 40C24 28 40 18 52 24C58 12 82 12 88 24C102 20 112 34 102 43C96 50 40 52 30 40Z"/>
+<g class="flk"><path d="M46 58v9M42 60.2l8 4.6M50 60.2l-8 4.6"/><path d="M62 62v9M58 64.2l8 4.6M66 64.2l-8 4.6"/><path d="M76 53v9M72 55.2l8 4.6M80 55.2l-8 4.6"/><path d="M34 74v9M30 76.2l8 4.6M38 76.2l-8 4.6"/><path d="M50 78v9M46 80.2l8 4.6M54 80.2l-8 4.6"/></g>
+<path class="wind" d="M8 98C28 97 42 90 52 78" transform="translate(-4 -8)" marker-end="url(#aw)"/>
+<text x="6" y="123" class="sm">West</text><text x="154" y="123" text-anchor="end" class="sm">East</text></svg>

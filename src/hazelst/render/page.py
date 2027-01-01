@@ -28,7 +28,8 @@ from hazelst.models import (
     ReportPayload,
     VerificationSummary,
 )
-from hazelst.render import charts
+from hazelst.outlook import VERMONT
+from hazelst.render import charts, outlook
 
 # Drawer rows in this order: the global models, then the finer models. Every model a
 # payload can carry has a name here (`open_meteo.KNOWN_MODELS`); `drawer` raises on any
@@ -63,6 +64,7 @@ CSS_VERSION = hashlib.sha256(
     (Path(__file__).parent / "static" / "page.css").read_bytes()
 ).hexdigest()[:10]
 _env.globals["css_version"] = CSS_VERSION
+_env.globals["home"] = outlook.project(*VERMONT)  # Vermont's dot on the day maps
 
 
 # --- narrative markdown --------------------------------------------------------------
@@ -83,6 +85,7 @@ METHOD_LABELS: dict[str, str] = {
 
 
 MOUNTAIN_SECTION = "Mountain by mountain"
+OUTLOOK_SECTION = "Looking ahead"
 
 
 def md_to_html(md: str, tools: Mapping[str, Markup] | None = None) -> Markup:
@@ -99,7 +102,8 @@ def md_to_html(md: str, tools: Mapping[str, Markup] | None = None) -> Markup:
         text = re.sub(r"\*\*(.+?)\*\*", r"<b>\1</b>", text)
         if text.startswith("## "):
             section = text[3:]
-            out.append(f"<h2>{section}</h2>")
+            anchor = ' id="ahead"' if section == OUTLOOK_SECTION else ""  # /patterns links here
+            out.append(f"<h2{anchor}>{section}</h2>")
             continue
         lead = re.match(r"<b>(.+?)\.</b>", text)
         if tools and section == MOUNTAIN_SECTION and lead and lead.group(1) in tools:
@@ -609,6 +613,7 @@ def render_report(
         "edition": edition_label(payload),
         "timeline": snow_timeline(payload),
         "sheets": sheets_json(data) if data else None,
+        "outlook": outlook.view(payload),
     }
     return _env.get_template("report.html").render(**context)
 
@@ -622,6 +627,11 @@ class ArchiveEntry:
 
 def render_archive(entries: Sequence[ArchiveEntry]) -> str:
     return _env.get_template("archive.html").render(entries=entries)
+
+
+def render_patterns() -> str:
+    """The explainer: the flows, the PNA and NAO, and the storm types (the same for all days)."""
+    return _env.get_template("patterns.html").render()
 
 
 def render_not_found(message: str) -> str:

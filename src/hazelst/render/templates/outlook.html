@@ -1,0 +1,65 @@
+{% macro icon(kind) -%}
+<svg class="ic {{ kind }}-t" viewBox="0 0 24 24" role="img" aria-label="{{ kind }}">
+{%- if kind == "snow" %}<path d="M12 3v18M4.2 7.5l15.6 9M19.8 7.5l-15.6 9"/>
+{%- elif kind == "rain" %}<path d="M12 3.5c4 5 6 8 6 11a6 6 0 0 1-12 0c0-3 2-6 6-11z"/>
+{%- elif kind == "ice" %}<path d="M5 4h14M8 4l1 12 1-12M13 4l1.5 16L16 4"/>
+{%- else %}<circle cx="12" cy="12" r="4.4"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M18.7 5.3l-2.1 2.1M7.4 16.6l-2.1 2.1"/>
+{%- endif %}</svg>
+{%- endmacro %}
+{% macro section(o) %}
+<div class="ahead">
+{% if o.gauges %}
+  <div class="ggs">
+{% for g in o.gauges %}    <div class="gg"><b>{{ g.name }} {{ g.value }}</b><svg viewBox="0 0 200 22" aria-hidden="true"><path d="M8 11H192" class="gl"/><path d="M77 11H123" class="gm"/><circle cx="{{ g.x }}" cy="11" r="7" class="gd"/></svg><span>{{ g.says }}</span></div>
+{% endfor %}
+  </div>
+{% endif %}
+{% if o.chances %}
+{% set c = o.chances %}
+  <h3>Chance of snow, rain or ice</h3>
+  <svg class="chart" viewBox="0 0 360 {{ c.height|round(1) }}" role="img" aria-label="Chance of snow, rain or ice each day">
+    <text x="6" y="12" class="ax"><tspan class="snow-t">Snow</tspan>, 1″ or more</text><text x="6" y="26" class="dn">darker: 3″ or more</text>
+{% for d in c.columns %}
+{% if d.light %}    <rect x="{{ d.x - 11 }}" y="{{ (c.axis - 14 - d.big - d.light)|round(1) }}" width="22" height="{{ d.light }}" class="b1"/>
+{% endif %}
+{% if d.big %}    <rect x="{{ d.x - 11 }}" y="{{ (c.axis - 14 - d.big)|round(1) }}" width="22" height="{{ d.big }}" class="b3"/>
+{% endif %}
+{% if d.rain %}    <rect x="{{ d.x - 11 }}" y="{{ (c.axis + 14)|round(1) }}" width="22" height="{{ d.rain }}" class="br"/>
+{% endif %}
+{% if d.ice %}    <rect x="{{ d.x - 11 }}" y="{{ (c.axis + 14 + d.rain)|round(1) }}" width="22" height="{{ d.ice }}" class="bi"/>
+{% endif %}
+{% if d.snow_pct %}    <text x="{{ d.x }}" y="{{ (c.axis - 18 - d.big - d.light)|round(1) }}" class="n mid">{{ d.snow_pct }}%</text>
+{% endif %}
+{% if d.wet_pct %}    <text x="{{ d.x }}" y="{{ (c.axis + 27 + d.rain + d.ice)|round(1) }}" class="n mid">{{ d.wet_pct }}%</text>
+{% endif %}
+    <text x="{{ d.x }}" y="{{ (c.axis - 1)|round(1) }}" class="dw mid">{{ d.weekday }}</text><text x="{{ d.x }}" y="{{ (c.axis + 10)|round(1) }}" class="dn mid">{{ d.day }}</text>
+{% endfor %}
+    <text x="6" y="{{ (c.height - 4)|round(1) }}" class="ax"><tspan class="rain-t">Rain</tspan> or <tspan class="ice-t">ice</tspan></text>
+  </svg>
+{% endif %}
+{% if o.highs %}
+  <h3>Summit highs</h3>
+  <svg class="chart" viewBox="0 0 360 112" role="img" aria-label="Average summit high each day">
+    <path d="{{ o.highs.band }}" class="tb1"/>
+{% if o.highs.freezing %}    <path d="M6 {{ o.highs.freezing }}H354" class="frz"/><text x="354" y="{{ (o.highs.freezing - 4)|round(1) }}" class="dn end">32°</text>
+{% endif %}
+    <path d="{{ o.highs.line }}" class="tl"/>
+{% for x, y, temp, weekday in o.highs.points %}    <circle cx="{{ x }}" cy="{{ y }}" r="2.6" class="td"/><text x="{{ x }}" y="{{ (y + 14)|round(1) }}" class="n mid">{{ temp }}°</text><text x="{{ x }}" y="109" class="dn mid">{{ weekday }}</text>
+{% endfor %}
+  </svg>
+{% endif %}
+{% if o.tiles %}
+{% include "maps/base-mini.svg" %}
+  <h3>The flow each day</h3>
+  <div class="days">
+{% for t in o.tiles %}
+    <figure class="day"><figcaption><b>{{ t.label }}</b><span>{% for kind, pct in t.kinds %}{{ icon(kind) }}{{ pct }}%{% else %}{{ icon("dry") }}Dry{% endfor %}</span></figcaption>
+      <svg class="map" viewBox="0 0 170 104" role="img" aria-label="{{ t.label }}: expected jet stream, {{ t.map.flow|lower }} flow over Vermont"><rect width="170" height="104" class="cold"/><path class="mild" fill-rule="evenodd" d="{{ t.map.mild }}"/><use href="#b-mini" width="170" height="104"/><path class="jet thin" d="{{ t.map.mild }}"/>{% for kind, x, y in t.map.marks %}<text x="{{ x }}" y="{{ (y + 5.4)|round(1) }}" class="{{ 'lo' if kind == 'L' else 'hi' }} mid">{{ kind }}</text>{% endfor %}<circle cx="{{ home[0] }}" cy="{{ home[1] }}" r="2.8" class="dot"/></svg>
+      <small><svg class="arr" viewBox="0 0 24 24" aria-hidden="true"><g transform="rotate({{ t.map.wind_from }} 12 12)"><path d="M12 3V20M6.5 14.5L12 20.5L17.5 14.5"/></g></svg>{{ t.map.flow }} flow</small></figure>
+{% endfor %}
+  </div>
+{% endif %}
+  <p class="note">Chances come from 82 forecast runs, U.S. and European, and count that weather at any of our eight mountains. The shaded band holds the middle 80% of those runs. Maps show their average, so far-off storms look faint or missing.</p>
+  <p><a class="more" href="/patterns">How to read these patterns</a></p>
+</div>
+{% endmacro %}

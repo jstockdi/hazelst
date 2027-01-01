@@ -1,9 +1,10 @@
 """The week-2 outlook's inputs (J55): CPC's 8-14 day outlook, the GEFS forecasts of the
-AO, NAO, and PNA, and the ensembles' daily snow. data-sources.md, "Outlook (J55)".
+AO, NAO, and PNA, the ensembles' daily weather, and the ensemble-mean flow over North
+America. data-sources.md, "Outlook (J55)".
 
-All three are collected once a day by `ingest-forecast` (`jobs.collect_outlook`),
-never fail an ingest, and are read only by `outlook.load` for the report's
-"Looking ahead" section.
+All four are collected once a day by `ingest-forecast` (`jobs.collect_outlook`),
+never fail an ingest, and are read only by `outlook.load` and `outlook.flow` for the
+report's "Looking ahead" section.
 
 - **CPC 8-14 day outlook**: NOAA's map service, layer 0 (temperature) and 1
   (precipitation), queried at each mountain's point. One feature per point: the
@@ -11,19 +12,25 @@ never fail an ingest, and are read only by `outlook.load` for the report's
 - **Teleconnections**: CPC's daily GEFS index forecasts (`norm.daily.<idx>.gefs.*.csv`:
   lead, member, init date, value, valid date). Only the newest init is kept, as the
   members' mean per valid date.
-- **Ensemble snow**: Open-Meteo's Ensemble API, daily `snowfall_sum` at every summit for
-  GEFS 0.5° (31 members, 35 days) and ECMWF ENS 0.25° (51 members, 15 days). Kept per
-  model and day: how many members have 3″ or more at any mountain.
+- **Ensemble days**: Open-Meteo's Ensemble API, 3-hourly liquid and temperature and the
+  daily high at every summit for GEFS 0.5° (31 members, 35 days) and ECMWF ENS 0.25° (51
+  members, 15 days). Kept per model and day: how many members have 3″ or more of snow at
+  any mountain, how many a lighter snow, rain, or ice, and each member's mean summit high.
+  The liquid is typed here by temperature: the API's own `rain` and `snowfall` call much
+  of the ensembles' precipitation rain at summits well below freezing.
+- **Flow**: the same API's ensemble means of 500 hPa height and sea-level pressure on a
+  5° by 10° grid over North America. Kept per day: both fields at 18Z, averaged over the models.
 """
 
 from __future__ import annotations
 
 import csv
 import io
+import json
 import sqlite3
 from collections import defaultdict
 from collections.abc import Iterable, Sequence
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from typing import Any, NamedTuple
 
 import httpx
@@ -31,6 +38,7 @@ import httpx
 from hazelst.config import Mountain
 from hazelst.sources.base import Fetched, get
 from hazelst.sources.open_meteo import FT_PER_M, NormalizeError
+from hazelst.tags import FREEZING_F, WARM_F
 
 CPC_SOURCE = "cpc_outlook"
 CPC_URL = (
@@ -62,7 +70,23 @@ ENSEMBLE_URL = "https://ensemble-api.open-meteo.com/v1/ensemble"
 ENSEMBLE_MODELS: dict[str, str] = {"gfs05": "ncep_gefs05", "ecmwf_ifs025": "ecmwf_ifs025_ensemble"}
 ENSEMBLE_DAYS = 15
 SIGNAL_IN = 3.0  # a member's day counts with this much snow at any mountain
+LIGHT_IN = 1.0  # a lighter snow day: this much, under SIGNAL_IN
+RAIN_IN = 0.1  # a rain day: under LIGHT_IN of snow and this much rain at any mountain
+ICE_IN = 0.05  # an ice day: neither, and this much freezing rain at any mountain
+SNOW_RATIO = 10.0  # inches of snow per inch of cold liquid (resorts report 9-15)
+LIQUID, TEMP, T850 = "precipitation", "temperature_2m", "temperature_850hPa"
+HIGH = "temperature_2m_max"
+STEP = timedelta(hours=3)
 TIMEZONE = "America/New_York"
+
+FLOW_SOURCE = "open_meteo_flow"
+FLOW_MODELS = ("ecmwf_ifs025_ensemble_mean", "ncep_gefs_ensemble_mean_seamless")
+# 180 points: about 193 of Open-Meteo's 600 weighted calls a minute, beside the forecast's 160.
+FLOW_LATS = tuple(range(20, 80, 5))
+FLOW_LONS = tuple(range(-180, -30, 10))
+FLOW_HOUR = "18:00"  # UTC: early afternoon in New England
+HEIGHT = "geopotential_height_500hPa"
+PRESSURE = "pressure_msl"
 
 
 class CpcRow(NamedTuple):
@@ -88,6 +112,16 @@ class EnsembleRow(NamedTuple):
     valid_date: str
     members: int
     members_3in: int
+    members_light: int
+    members_rain: int
+    members_ice: int
+    highs: list[int]  # each member's mean summit high, °F
+
+
+class FlowRow(NamedTuple):
+    valid_date: str
+    heights: list[list[int]]  # m: a row per FLOW_LATS, a value per FLOW_LONS
+    pressures: list[list[int]]  # hPa
 
 
 # --- fetch --------------------------------------------------------------------------
@@ -131,11 +165,14 @@ def ensemble_params(mountains: Sequence[Mountain]) -> dict[str, Any]:
         "latitude": ",".join(str(m.lat) for m in mountains),
         "longitude": ",".join(str(m.lon) for m in mountains),
         "elevation": ",".join(str(round(m.summit_ft / FT_PER_M)) for m in mountains),
-        "daily": "snowfall_sum",
+        "hourly": f"{LIQUID},{TEMP},{T850}",
+        "temporal_resolution": "hourly_3",
+        "daily": HIGH,
         "models": ",".join(ENSEMBLE_MODELS),
         "forecast_days": ENSEMBLE_DAYS,
         "timezone": TIMEZONE,
         "precipitation_unit": "inch",
+        "temperature_unit": "fahrenheit",
     }
 
 
@@ -147,6 +184,22 @@ def fetch_ensemble(client: httpx.Client, mountains: Sequence[Mountain]) -> Fetch
         ensemble_params(mountains),
         meta={"mountains": [m.key for m in mountains]},
     )
+
+
+def flow_params() -> dict[str, Any]:
+    points = [(lat, lon) for lat in FLOW_LATS for lon in FLOW_LONS]
+    return {
+        "latitude": ",".join(str(lat) for lat, _ in points),
+        "longitude": ",".join(str(lon) for _, lon in points),
+        "hourly": f"{HEIGHT},{PRESSURE}",
+        "models": ",".join(FLOW_MODELS),
+        "forecast_days": ENSEMBLE_DAYS,
+        "temporal_resolution": "hourly_6",
+    }
+
+
+def fetch_flow(client: httpx.Client) -> Fetched:
+    return get(client, FLOW_SOURCE, ENSEMBLE_URL, flow_params())
 
 
 # --- normalize ----------------------------------------------------------------------
@@ -203,30 +256,109 @@ def normalize_index(fetched: Fetched) -> list[IndexRow]:
         raise NormalizeError(f"index {fetched.url}: {exc}") from exc
 
 
+def _day_amounts(
+    hourly: dict[str, list[float | None]], member: str, steps: Iterable[int]
+) -> tuple[float, float, float] | None:
+    """One member's (snow, rain, ice) inches over a day's steps at one summit, by the day
+    cells' temperature rules (`tags.hour_flags`): rain above 33 °F, ice under a warm layer,
+    else snow. None without a value."""
+    snow = rain = ice = 0.0
+    seen = False
+    for i in steps:
+        liquid, temp = hourly[LIQUID + member][i], hourly[TEMP + member][i]
+        aloft = hourly[T850 + member][i]
+        if liquid is None or temp is None:
+            continue
+        seen = True
+        if temp > WARM_F:
+            rain += liquid
+        elif aloft is not None and aloft > FREEZING_F:
+            ice += liquid
+        else:
+            snow += liquid * SNOW_RATIO
+    return (snow, rain, ice) if seen else None
+
+
 def normalize_ensemble(fetched: Fetched) -> list[EnsembleRow]:
-    """Per model and day: members with a value, and those with `SIGNAL_IN` at any mountain."""
+    """Per model and day, the members with a value and what each brings at the mountain
+    with the most of it: snow (`SIGNAL_IN` or more, or `LIGHT_IN` up to it), else rain,
+    else ice. A member counts once."""
     try:
         data = fetched.json()
         blocks = data if isinstance(data, list) else [data]
-        days: list[str] = blocks[0]["daily"]["time"]
+        steps: dict[str, list[int]] = defaultdict(list)
+        for i, at in enumerate(blocks[0]["hourly"]["time"]):
+            # A step's liquid fell in the 3 hours before its time: midnight's, the day before.
+            steps[(datetime.fromisoformat(at) - STEP).date().isoformat()].append(i)
         rows: list[EnsembleRow] = []
         for model, suffix in ENSEMBLE_MODELS.items():
-            keys = [
-                k
-                for k in blocks[0]["daily"]
-                if k == f"snowfall_sum_{suffix}"
-                or (k.startswith("snowfall_sum_member") and k.endswith(f"_{suffix}"))
+            members = [
+                k.removeprefix(LIQUID)
+                for k in blocks[0]["hourly"]
+                if k == f"{LIQUID}_{suffix}"
+                or (k.startswith(f"{LIQUID}_member") and k.endswith(f"_{suffix}"))
             ]
-            for i, day in enumerate(days):
-                values = [[b["daily"][k][i] for b in blocks] for k in keys]
-                present = [v for v in values if any(x is not None for x in v)]
-                if not present:
-                    continue
-                hits = sum(1 for v in present if max(x or 0.0 for x in v) >= SIGNAL_IN)
-                rows.append(EnsembleRow(model, day, len(present), hits))
+            for d, day in enumerate(blocks[0]["daily"]["time"]):
+                present = big = light = rain = ice = 0
+                highs: list[int] = []
+                for member in members:
+                    amounts = [
+                        a
+                        for b in blocks
+                        if (a := _day_amounts(b["hourly"], member, steps.get(day, [])))
+                    ]
+                    if not amounts:
+                        continue
+                    present += 1
+                    snow_in, rain_in, ice_in = (max(kind) for kind in zip(*amounts, strict=True))
+                    if snow_in >= SIGNAL_IN:
+                        big += 1
+                    elif snow_in >= LIGHT_IN:
+                        light += 1
+                    elif rain_in >= RAIN_IN:
+                        rain += 1
+                    elif ice_in >= ICE_IN:
+                        ice += 1
+                    high = [v for b in blocks if (v := b["daily"][HIGH + member][d]) is not None]
+                    if high:
+                        highs.append(round(sum(high) / len(high)))
+                if present:
+                    rows.append(EnsembleRow(model, day, present, big, light, rain, ice, highs))
         return rows
     except (KeyError, IndexError, TypeError, ValueError) as exc:
         raise NormalizeError(f"ensemble {fetched.url}: {exc}") from exc
+
+
+def normalize_flow(fetched: Fetched) -> list[FlowRow]:
+    """Per day, both fields at `FLOW_HOUR`, averaged over the models that reach it.
+
+    A day no model covers at every point is left out."""
+    try:
+        points = fetched.json()
+        if len(points) != len(FLOW_LATS) * len(FLOW_LONS):
+            raise NormalizeError(f"{len(points)} points")
+        rows: list[FlowRow] = []
+        for i, at in enumerate(points[0]["hourly"]["time"]):
+            day, _, hour = at.partition("T")
+            if hour != FLOW_HOUR:
+                continue
+            fields: list[list[list[int]]] = []
+            for name in (HEIGHT, PRESSURE):
+                means: list[int] = []
+                for p in points:
+                    values = [
+                        v for m in FLOW_MODELS if (v := p["hourly"][f"{name}_{m}"][i]) is not None
+                    ]
+                    if values:
+                        means.append(round(sum(values) / len(values)))
+                if len(means) == len(points):
+                    width = len(FLOW_LONS)
+                    fields.append([means[j : j + width] for j in range(0, len(means), width)])
+            if len(fields) == 2:
+                rows.append(FlowRow(day, *fields))
+        return rows
+    except (KeyError, IndexError, TypeError, ValueError) as exc:
+        raise NormalizeError(f"flow {fetched.url}: {exc}") from exc
 
 
 # --- store --------------------------------------------------------------------------
@@ -252,10 +384,22 @@ def store_indices(conn: sqlite3.Connection, fetch_id: int, rows: Iterable[IndexR
 
 
 def store_ensemble(conn: sqlite3.Connection, fetch_id: int, rows: Iterable[EnsembleRow]) -> int:
-    params = [(fetch_id, *r) for r in rows]
+    params = [(fetch_id, *r[:-1], json.dumps(r.highs)) for r in rows]
     conn.executemany(
-        "INSERT OR REPLACE INTO ensemble_snow (fetch_id, model, valid_date, members, members_3in)"
-        " VALUES (?, ?, ?, ?, ?)",
+        "INSERT OR REPLACE INTO ensemble_snow (fetch_id, model, valid_date, members, members_3in,"
+        " members_light, members_rain, members_ice, highs) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        params,
+    )
+    return len(params)
+
+
+def store_flow(conn: sqlite3.Connection, fetch_id: int, rows: Iterable[FlowRow]) -> int:
+    params = [
+        (fetch_id, r.valid_date, json.dumps(r.heights), json.dumps(r.pressures)) for r in rows
+    ]
+    conn.executemany(
+        "INSERT OR REPLACE INTO flow_day (fetch_id, valid_date, heights, pressures)"
+        " VALUES (?, ?, ?, ?)",
         params,
     )
     return len(params)

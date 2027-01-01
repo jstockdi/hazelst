@@ -102,6 +102,8 @@ Pattern only, from the digest's `outlook`: never an amount or a mountain.
   Favors clippers and upslope snow in the northern Greens; cold.
 - **A storm signal** is a day when 30% or more of the ensemble members bring
   3″ or more to at least one mountain. It is a reason to watch, not a forecast.
+- **Snow, rain, or ice.** Each day's shares say which is likelier. Name rain or
+  ice only when a day's share of it is 0.1 or more.
 - **CPC's lean** is odds, not a forecast: "leans colder" at 40%, "likely
   colder" at 60% or more; `ec` means no lean.
 

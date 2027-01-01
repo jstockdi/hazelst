@@ -8,6 +8,7 @@ from datetime import date, datetime, timedelta
 from hazelst.config import Mountain
 from hazelst.models import (
     Accumulation,
+    FlowDay,
     Forecast,
     HourForecast,
     MountainReport,
@@ -39,6 +40,7 @@ def build_payload(
     open_states: Mapping[str, MountainOpen] | None = None,
     hourly: Mapping[str, Sequence[HourForecast]] | None = None,
     outlook: Outlook | None = None,
+    flow: Sequence[FlowDay] = (),
 ) -> ReportPayload:
     alerts = alerts or {}
     hourly = hourly or {}
@@ -82,6 +84,7 @@ def build_payload(
         storm_words=forecast.storm_words,
         storms=forecast.storms,
         outlook=outlook,
+        flow=list(flow),
         sources_unavailable=list(sources_unavailable),
         notes=list(notes),
         verification=verification,
